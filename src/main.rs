@@ -30,6 +30,8 @@ async fn hello() -> &'static str {
 }
 
 async fn get_service(Path(name): Path<String>) -> Result<Json<Service>, AppError> {
+    let name = name.trim().to_lowercase();   // ← add this line
+
     if name.len() > 30 {
         return Err(AppError::BadRequest("service name is too long".to_string()));
     }
