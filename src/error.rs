@@ -6,6 +6,7 @@ pub enum AppError {
     NotFound(String),
     Conflict(String),
     Database(sqlx::Error),
+    Internal(String),
 }
 
 impl From<sqlx::Error> for AppError {
@@ -22,14 +23,22 @@ impl IntoResponse for AppError {
             AppError::Conflict(message) => (StatusCode::CONFLICT, message),
             AppError::Database(error) => {
                 tracing::error!("database error: {error}");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "something went wrong on our side".to_string(),
-                )
+                hidden_error()
+            }
+            AppError::Internal(details) => {
+                tracing::error!("internal error: {details}");
+                hidden_error()
             }
         };
 
         tracing::warn!("{status}: {message}");
         (status, Json(json!({ "error": message }))).into_response()
     }
+}
+
+fn hidden_error() -> (StatusCode, String) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "something went wrong on our side".to_string(),
+    )
 }

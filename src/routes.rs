@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -10,7 +10,10 @@ use crate::appointments;
 use crate::catalog;
 use crate::db;
 use crate::error::AppError;
-use crate::models::{Appointment, BookingRequest, Health, Service};
+use crate::models::{
+    Appointment, Availability, AvailabilityQuery, BookingRequest, Health, Service,
+};
+use crate::schedule;
 
 pub fn router(pool: PgPool) -> Router {
     Router::new()
@@ -18,6 +21,7 @@ pub fn router(pool: PgPool) -> Router {
         .route("/hello", get(hello))
         .route("/services", get(list_services))
         .route("/services/{name}", get(get_service))
+        .route("/availability", get(get_availability))
         .route("/appointments", post(book_appointment))
         .with_state(pool)
 }
@@ -47,6 +51,14 @@ async fn get_service(
 ) -> Result<Json<Service>, AppError> {
     let service = catalog::find_service(&pool, &name).await?;
     Ok(Json(service))
+}
+
+async fn get_availability(
+    State(pool): State<PgPool>,
+    Query(query): Query<AvailabilityQuery>,
+) -> Result<Json<Availability>, AppError> {
+    let availability = schedule::free_slots(&pool, &query.service, query.date).await?;
+    Ok(Json(availability))
 }
 
 async fn book_appointment(

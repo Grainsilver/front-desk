@@ -20,6 +20,7 @@ pub async fn book(pool: &PgPool, request: BookingRequest) -> Result<Appointment,
 
     let service = catalog::find_service(pool, &request.service).await?;
     let ends_at = request.starts_at + Duration::minutes(service.duration_minutes.into());
+    crate::schedule::check_open(pool, request.starts_at, ends_at).await?;
 
     db::book(pool, customer_name, &phone, service.id, request.starts_at, ends_at)
         .await

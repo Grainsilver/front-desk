@@ -74,3 +74,32 @@ pub async fn book(
     tx.commit().await?;
     Ok(appointment)
 }
+
+pub async fn timezone(pool: &PgPool) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar("SELECT timezone FROM business")
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn opening_hours(
+    pool: &PgPool,
+    weekday: i32,
+) -> Result<Option<crate::models::OpeningHours>, sqlx::Error> {
+    sqlx::query_as("SELECT opens, closes FROM opening_hours WHERE weekday = $1")
+        .bind(weekday)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn busy_times(
+    pool: &PgPool,
+    after: DateTime<Utc>,
+) -> Result<Vec<crate::models::BusyTime>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT starts_at, ends_at FROM appointments
+         WHERE status = 'booked' AND ends_at > $1",
+    )
+    .bind(after)
+    .fetch_all(pool)
+    .await
+}

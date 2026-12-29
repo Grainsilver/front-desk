@@ -32,3 +32,28 @@ pub struct Appointment {
     pub ends_at: DateTime<Utc>,
     pub status: String,
 }
+
+#[derive(FromRow)]
+pub struct OpeningHours {
+    pub opens: chrono::NaiveTime,
+    pub closes: chrono::NaiveTime,
+}
+
+#[derive(FromRow)]
+pub struct BusyTime {
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+pub struct AvailabilityQuery {
+    pub service: String,
+    pub date: chrono::NaiveDate,
+}
+
+#[derive(Serialize)]
+pub struct Availability {
+    pub service: String,
+    pub date: chrono::NaiveDate,
+    pub slots: Vec<DateTime<chrono_tz::Tz>>,
+}

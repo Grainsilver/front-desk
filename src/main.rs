@@ -5,6 +5,7 @@ mod db;
 mod error;
 mod models;
 mod routes;
+mod schedule;
 
 #[tokio::main]
 async fn main() {
