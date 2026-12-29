@@ -1,22 +1,27 @@
-use axum::{extract::Path, routing::get, Json, Router};
+use axum::{extract::{Path, State}, routing::get, Json, Router};
+use sqlx::PgPool;
 
 use crate::catalog;
+use crate::db;
 use crate::error::AppError;
 use crate::models::{Health, Service};
 
-pub fn router() -> Router {
+pub fn router(pool: PgPool) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/hello", get(hello))
         .route("/services/{name}", get(get_service))
+        .with_state(pool)
 }
 
-async fn health() -> Json<Health> {
-    tracing::info!("someone checked my health");
-    Json(Health {
+async fn health(State(pool): State<PgPool>) -> Result<Json<Health>, AppError> {
+    db::ping(&pool).await?;
+
+    Ok(Json(Health {
         status: "ok".to_string(),
         service: "front-desk".to_string(),
-    })
+        database: "connected".to_string(),
+    }))
 }
 
 async fn hello() -> &'static str {

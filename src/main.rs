@@ -1,5 +1,6 @@
 mod catalog;
 mod config;
+mod db;
 mod error;
 mod models;
 mod routes;
@@ -11,7 +12,10 @@ async fn main() {
     let config = config::Config::load();
     tracing::info!("starting front desk for {}", config.business_name);
 
-    let app = routes::router();
+    let pool = db::connect(&config.database_url).await;
+    tracing::info!("connected to the database");
+
+    let app = routes::router(pool);
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
         .await

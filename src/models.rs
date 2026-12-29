@@ -4,6 +4,7 @@ use serde::Serialize;
 pub struct Health {
     pub status: String,
     pub service: String,
+    pub database: String,
 }
 
 #[derive(Serialize)]
