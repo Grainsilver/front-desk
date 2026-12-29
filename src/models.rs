@@ -1,4 +1,5 @@
 use serde::Serialize;
+use sqlx::FromRow;
 
 #[derive(Serialize)]
 pub struct Health {
@@ -7,8 +8,9 @@ pub struct Health {
     pub database: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, FromRow)]
 pub struct Service {
     pub name: String,
-    pub price_usd: u32,
+    pub price_usd: i32,
+    pub duration_minutes: i32,
 }

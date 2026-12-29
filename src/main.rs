@@ -14,6 +14,8 @@ async fn main() {
 
     let pool = db::connect(&config.database_url).await;
     tracing::info!("connected to the database");
+    db::migrate(&pool).await;
+tracing::info!("database tables are up to date");
 
     let app = routes::router(pool);
 

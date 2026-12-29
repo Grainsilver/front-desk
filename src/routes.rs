@@ -10,6 +10,7 @@ pub fn router(pool: PgPool) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/hello", get(hello))
+        .route("/services", get(list_services))
         .route("/services/{name}", get(get_service))
         .with_state(pool)
 }
@@ -28,7 +29,15 @@ async fn hello() -> &'static str {
     "Hello, thanks for calling!"
 }
 
-async fn get_service(Path(name): Path<String>) -> Result<Json<Service>, AppError> {
-    let service = catalog::find_service(&name)?;
+async fn list_services(State(pool): State<PgPool>) -> Result<Json<Vec<Service>>, AppError> {
+    let services = db::list_services(&pool).await?;
+    Ok(Json(services))
+}
+
+async fn get_service(
+    State(pool): State<PgPool>,
+    Path(name): Path<String>,
+) -> Result<Json<Service>, AppError> {
+    let service = catalog::find_service(&pool, &name).await?;
     Ok(Json(service))
 }
