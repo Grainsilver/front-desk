@@ -53,7 +53,7 @@ pub async fn check_open(
     }
 }
 
-async fn load_timezone(pool: &PgPool) -> Result<Tz, AppError> {
+pub async fn load_timezone(pool: &PgPool) -> Result<Tz, AppError> {
     let name = db::timezone(pool).await?;
     name.parse()
         .map_err(|_| AppError::Internal(format!("'{name}' is not a real time zone")))

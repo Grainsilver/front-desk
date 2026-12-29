@@ -11,7 +11,8 @@ use crate::catalog;
 use crate::db;
 use crate::error::AppError;
 use crate::models::{
-    Appointment, Availability, AvailabilityQuery, BookingRequest, Health, Service,
+    Appointment, Availability, AvailabilityQuery, BookingRequest, CallerRequest, Health,
+    RescheduleRequest, Service, UpcomingAppointment,
 };
 use crate::schedule;
 
@@ -23,6 +24,9 @@ pub fn router(pool: PgPool) -> Router {
         .route("/services/{name}", get(get_service))
         .route("/availability", get(get_availability))
         .route("/appointments", post(book_appointment))
+        .route("/appointments/find", post(find_appointments))
+        .route("/appointments/{id}/cancel", post(cancel_appointment))
+        .route("/appointments/{id}/reschedule", post(reschedule_appointment))
         .with_state(pool)
 }
 
@@ -67,4 +71,30 @@ async fn book_appointment(
 ) -> Result<(StatusCode, Json<Appointment>), AppError> {
     let appointment = appointments::book(&pool, request).await?;
     Ok((StatusCode::CREATED, Json(appointment)))
+}
+
+async fn find_appointments(
+    State(pool): State<PgPool>,
+    Json(request): Json<CallerRequest>,
+) -> Result<Json<Vec<UpcomingAppointment>>, AppError> {
+    let appointments = appointments::upcoming(&pool, &request.phone).await?;
+    Ok(Json(appointments))
+}
+
+async fn cancel_appointment(
+    State(pool): State<PgPool>,
+    Path(id): Path<i64>,
+    Json(request): Json<CallerRequest>,
+) -> Result<Json<Appointment>, AppError> {
+    let appointment = appointments::cancel(&pool, id, &request.phone).await?;
+    Ok(Json(appointment))
+}
+
+async fn reschedule_appointment(
+    State(pool): State<PgPool>,
+    Path(id): Path<i64>,
+    Json(request): Json<RescheduleRequest>,
+) -> Result<Json<Appointment>, AppError> {
+    let appointment = appointments::reschedule(&pool, id, request).await?;
+    Ok(Json(appointment))
 }

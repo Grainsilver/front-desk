@@ -57,3 +57,28 @@ pub struct Availability {
     pub date: chrono::NaiveDate,
     pub slots: Vec<DateTime<chrono_tz::Tz>>,
 }
+
+#[derive(Deserialize)]
+pub struct CallerRequest {
+    pub phone: String,
+}
+
+#[derive(Deserialize)]
+pub struct RescheduleRequest {
+    pub phone: String,
+    pub starts_at: DateTime<Utc>,
+}
+
+#[derive(FromRow)]
+pub struct UpcomingRow {
+    pub id: i64,
+    pub service: String,
+    pub starts_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct UpcomingAppointment {
+    pub id: i64,
+    pub service: String,
+    pub starts_at: DateTime<chrono_tz::Tz>,
+}

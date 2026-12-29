@@ -103,3 +103,70 @@ pub async fn busy_times(
     .fetch_all(pool)
     .await
 }
+
+pub async fn upcoming_appointments(
+    pool: &PgPool,
+    phone: &str,
+) -> Result<Vec<crate::models::UpcomingRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT a.id, s.name AS service, a.starts_at
+         FROM appointments a
+         JOIN customers c ON c.id = a.customer_id
+         JOIN services s ON s.id = a.service_id
+         WHERE c.phone = $1 AND a.status = 'booked' AND a.starts_at > now()
+         ORDER BY a.starts_at",
+    )
+    .bind(phone)
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn find_booked(
+    pool: &PgPool,
+    id: i64,
+    phone: &str,
+) -> Result<Option<Appointment>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT a.id, a.starts_at, a.ends_at, a.status
+         FROM appointments a
+         JOIN customers c ON c.id = a.customer_id
+         WHERE a.id = $1 AND c.phone = $2
+           AND a.status = 'booked' AND a.starts_at > now()",
+    )
+    .bind(id)
+    .bind(phone)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn cancel(
+    pool: &PgPool,
+    id: i64,
+) -> Result<Option<Appointment>, sqlx::Error> {
+    sqlx::query_as(
+        "UPDATE appointments SET status = 'cancelled'
+         WHERE id = $1 AND status = 'booked'
+         RETURNING id, starts_at, ends_at, status",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn reschedule(
+    pool: &PgPool,
+    id: i64,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+) -> Result<Option<Appointment>, sqlx::Error> {
+    sqlx::query_as(
+        "UPDATE appointments SET starts_at = $2, ends_at = $3
+         WHERE id = $1 AND status = 'booked'
+         RETURNING id, starts_at, ends_at, status",
+    )
+    .bind(id)
+    .bind(starts_at)
+    .bind(ends_at)
+    .fetch_optional(pool)
+    .await
+}
