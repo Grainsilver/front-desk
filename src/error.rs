@@ -4,6 +4,7 @@ use serde_json::json;
 pub enum AppError {
     BadRequest(String),
     NotFound(String),
+    Conflict(String),
     Database(sqlx::Error),
 }
 
@@ -18,6 +19,7 @@ impl IntoResponse for AppError {
         let (status, message) = match self {
             AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             AppError::NotFound(message) => (StatusCode::NOT_FOUND, message),
+            AppError::Conflict(message) => (StatusCode::CONFLICT, message),
             AppError::Database(error) => {
                 tracing::error!("database error: {error}");
                 (
