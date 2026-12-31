@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/bricolage-grotesque";
-import { ChatProvider } from "@/components/chat-provider";
-import FloatingChat from "@/components/floating-chat";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,12 +10,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="antialiased" data-scroll-behavior="smooth">
-      <body className="font-sans">
-        <ChatProvider>
-          {children}
-          <FloatingChat />
-        </ChatProvider>
-      </body>
+      <body className="font-sans">{children}</body>
     </html>
   );
 }

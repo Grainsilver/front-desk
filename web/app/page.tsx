@@ -3,6 +3,7 @@ import AskButton from "@/components/ask-button";
 import ChatPanel from "@/components/chat-panel";
 import Dentists from "@/components/site/dentists";
 import Hours from "@/components/site/hours";
+import SiteShell from "@/components/site/site-shell";
 import Smile, { SmileRow } from "@/components/site/smile";
 
 const REQUESTS = [
@@ -40,7 +41,7 @@ const heading = "max-w-[18ch] text-4xl font-bold leading-none tracking-tight tex
 
 export default function Home() {
   return (
-    <>
+    <SiteShell>
       <div className="bg-gum">
         <header className={`${wide} flex items-center justify-between gap-6 py-6`}>
           <a href="#top" className="text-xl font-bold tracking-tight">
@@ -156,6 +157,6 @@ export default function Home() {
           </p>
         </div>
       </footer>
-    </>
+    </SiteShell>
   );
 }
