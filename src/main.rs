@@ -8,6 +8,7 @@ mod gemini;
 mod models;
 mod routes;
 mod schedule;
+mod tools;
 
 #[tokio::main]
 async fn main() {
@@ -23,6 +24,7 @@ async fn main() {
     tracing::info!("database tables are up to date");
 
     let agent = chat::Agent {
+        pool: pool.clone(),
         gemini: gemini::Gemini::new(
             config.gemini_api_key,
             vec![config.gemini_model, config.gemini_backup_model],

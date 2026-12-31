@@ -170,3 +170,11 @@ pub async fn reschedule(
     .fetch_optional(pool)
     .await
 }
+
+pub async fn weekly_hours(
+    pool: &PgPool,
+) -> Result<Vec<(i32, chrono::NaiveTime, chrono::NaiveTime)>, sqlx::Error> {
+    sqlx::query_as("SELECT weekday, opens, closes FROM opening_hours ORDER BY weekday")
+        .fetch_all(pool)
+        .await
+}

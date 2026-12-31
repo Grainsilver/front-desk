@@ -10,6 +10,28 @@ pub enum AppError {
     Internal(String),
 }
 
+impl AppError {
+    // Logs private details, and returns only what a caller may see.
+    pub fn explain(self) -> (StatusCode, String) {
+        let hidden = "something went wrong on our side".to_string();
+
+        match self {
+            AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            AppError::NotFound(message) => (StatusCode::NOT_FOUND, message),
+            AppError::Conflict(message) => (StatusCode::CONFLICT, message),
+            AppError::Busy(message) => (StatusCode::SERVICE_UNAVAILABLE, message),
+            AppError::Database(error) => {
+                tracing::error!("database error: {error}");
+                (StatusCode::INTERNAL_SERVER_ERROR, hidden)
+            }
+            AppError::Internal(details) => {
+                tracing::error!("internal error: {details}");
+                (StatusCode::INTERNAL_SERVER_ERROR, hidden)
+            }
+        }
+    }
+}
+
 impl From<sqlx::Error> for AppError {
     fn from(error: sqlx::Error) -> Self {
         AppError::Database(error)
@@ -18,29 +40,8 @@ impl From<sqlx::Error> for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let (status, message) = match self {
-            AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            AppError::NotFound(message) => (StatusCode::NOT_FOUND, message),
-            AppError::Conflict(message) => (StatusCode::CONFLICT, message),
-            AppError::Busy(message) => (StatusCode::SERVICE_UNAVAILABLE, message),
-            AppError::Database(error) => {
-                tracing::error!("database error: {error}");
-                hidden_error()
-            }
-            AppError::Internal(details) => {
-                tracing::error!("internal error: {details}");
-                hidden_error()
-            }
-        };
-
+        let (status, message) = self.explain();
         tracing::warn!("{status}: {message}");
         (status, Json(json!({ "error": message }))).into_response()
     }
-}
-
-fn hidden_error() -> (StatusCode, String) {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "something went wrong on our side".to_string(),
-    )
 }

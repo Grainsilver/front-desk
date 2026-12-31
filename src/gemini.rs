@@ -11,7 +11,7 @@ const URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions
 pub struct Gemini {
     http: reqwest::Client,
     api_key: String,
-    models: Vec<String>,
+    pub models: Vec<String>,
 }
 
 impl Gemini {
@@ -24,40 +24,42 @@ impl Gemini {
         Gemini { http, api_key, models }
     }
 
-    pub async fn ask(&self, instructions: &str, message: &str) -> Result<String, AppError> {
-        for model in &self.models {
-            let body = json!({
-                "model": model,
-                "system_instruction": instructions,
-                "input": message,
-                "store": false,
-            });
+    // Returns the model's steps, or Busy if this model can't answer right now.
+    pub async fn next_steps(
+        &self,
+        model: &str,
+        instructions: &str,
+        tools: &Value,
+        history: &[Value],
+    ) -> Result<Vec<Value>, AppError> {
+        let body = json!({
+            "model": model,
+            "system_instruction": instructions,
+            "tools": tools,
+            "input": history,
+            "store": false,
+        });
 
-            let (status, text) = match self.send(&body).await {
-                Ok(answer) => answer,
-                Err(error) => {
-                    tracing::warn!("{model} did not answer ({error}), trying the next model");
-                    continue;
-                }
-            };
+        let (status, text) = self
+            .send(&body)
+            .await
+            .map_err(|error| AppError::Busy(format!("{model} did not answer: {error}")))?;
 
-            if status.is_success() {
-                let reply: Value = serde_json::from_str(&text)
-                    .map_err(|error| AppError::Internal(format!("Gemini sent bad JSON: {error}")))?;
-
-                return read_text(&reply).ok_or_else(|| {
-                    AppError::Internal(format!("no text in Gemini's reply: {text}"))
-                });
-            }
-
-            if !is_overloaded(status) {
-                return Err(AppError::Internal(format!("Gemini said {status}: {text}")));
-            }
-
-            tracing::warn!("{model} is not available ({status}), trying the next model");
+        if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+            return Err(AppError::Busy(format!("{model} is not available: {status}")));
         }
 
-        Err(AppError::Busy("we're very busy, please try again shortly".to_string()))
+        if !status.is_success() {
+            return Err(AppError::Internal(format!("Gemini said {status}: {text}")));
+        }
+
+        let reply: Value = serde_json::from_str(&text)
+            .map_err(|error| AppError::Internal(format!("Gemini sent bad JSON: {error}")))?;
+
+        reply["steps"]
+            .as_array()
+            .cloned()
+            .ok_or_else(|| AppError::Internal(format!("no steps in Gemini's reply: {text}")))
     }
 
     async fn send(&self, body: &Value) -> Result<(StatusCode, String), reqwest::Error> {
@@ -75,16 +77,21 @@ impl Gemini {
     }
 }
 
-fn is_overloaded(status: StatusCode) -> bool {
-    status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
+pub fn user_step(message: &str) -> Value {
+    json!({ "type": "user_input", "content": [{ "type": "text", "text": message }] })
 }
 
-fn read_text(reply: &Value) -> Option<String> {
-    let last_answer = reply["steps"]
-        .as_array()?
-        .iter()
-        .rev()
-        .find(|step| step["type"] == "model_output")?;
+pub fn result_step(call: &Value, result: &Value) -> Value {
+    json!({
+        "type": "function_result",
+        "name": call["name"],
+        "call_id": call["id"],
+        "result": [{ "type": "text", "text": result.to_string() }],
+    })
+}
+
+pub fn read_text(steps: &[Value]) -> Option<String> {
+    let last_answer = steps.iter().rev().find(|step| step["type"] == "model_output")?;
 
     let text: String = last_answer["content"]
         .as_array()?
@@ -101,17 +108,15 @@ mod tests {
 
     #[test]
     fn finds_the_answer_after_the_thinking() {
-        let reply = json!({
-            "steps": [
-                { "type": "thought" },
-                { "type": "model_output", "content": [{ "type": "text", "text": "Hello!" }] }
-            ]
-        });
-        assert_eq!(read_text(&reply), Some("Hello!".to_string()));
+        let steps = [
+            json!({ "type": "thought" }),
+            json!({ "type": "model_output", "content": [{ "type": "text", "text": "Hello!" }] }),
+        ];
+        assert_eq!(read_text(&steps), Some("Hello!".to_string()));
     }
 
     #[test]
     fn no_answer_gives_none() {
-        assert_eq!(read_text(&json!({ "steps": [] })), None);
+        assert_eq!(read_text(&[]), None);
     }
 }
