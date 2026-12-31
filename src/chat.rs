@@ -86,8 +86,8 @@ async fn load_history(pool: &PgPool, conversation_id: &str) -> Result<Vec<Value>
 }
 
 impl Agent {
-    // Tries each model in turn. If one is busy, the next starts from the beginning.
-    async fn answer(&self, call: &tools::Call<'_>, history: &[Value]) -> Result<String, AppError> {
+    // Everything the receptionist needs to know before it answers. Chat and voice share it.
+    pub async fn briefing(&self, call: &tools::Call<'_>) -> Result<String, AppError> {
         let timezone = schedule::load_timezone(&self.pool).await?;
         let mut instructions =
             instructions(&self.business_name, Utc::now().with_timezone(&timezone));
@@ -101,6 +101,12 @@ impl Agent {
             ));
         }
         instructions.push_str(&actions::note(call).await?);
+        Ok(instructions)
+    }
+
+    // Tries each model in turn. If one is busy, the next starts from the beginning.
+    async fn answer(&self, call: &tools::Call<'_>, history: &[Value]) -> Result<String, AppError> {
+        let instructions = self.briefing(call).await?;
 
         for model in &self.gemini.models {
             match self.answer_with(call, model, &instructions, history).await {

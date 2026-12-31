@@ -126,3 +126,5 @@ export function visitTime(time: string, timeZone: string) {
   });
   return `${day.replace(",", "")} at ${clock(time, timeZone)}`;
 }
+
+export const channelName = (channel: "chat" | "voice") => (channel === "voice" ? "Voice call" : "Website chat");

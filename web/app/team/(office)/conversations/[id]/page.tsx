@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import ConversationList from "@/components/team/conversation-list";
 import Loading from "@/components/team/loading";
 import { ConversationView, findOffice } from "@/lib/office";
-import { describeStep, when } from "@/lib/words";
+import { channelName, describeStep, when } from "@/lib/words";
 
 type Params = Pick<PageProps<"/team/conversations/[id]">, "params">;
 
@@ -38,7 +38,7 @@ async function ConversationDetail({ params }: Params) {
           <h1 id="chat-title" className="mt-4 text-3xl font-bold leading-none tracking-tight lg:mt-0">
             {conversation.customer ?? "Website visitor"}
           </h1>
-          <p className="mt-2">Website chat, {when(conversation.started_at, timezone)}</p>
+          <p className="mt-2">{channelName(conversation.channel)}, {when(conversation.started_at, timezone)}</p>
 
           <ol className="mt-7 space-y-3">
             {messages.map((message) => (

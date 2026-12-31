@@ -64,8 +64,8 @@ export default function Home() {
               Your next visit is a message away
             </h1>
             <p className="mt-7 max-w-[38ch] text-xl">
-              Ask a price, find a time, or change your appointment. The front desk answers day and
-              night, even when the clinic is closed.
+              Type or talk to ask a price, find a time, or change your appointment. The front desk
+              answers day and night, even when the clinic is closed.
             </p>
           </div>
           <div id="front-desk">

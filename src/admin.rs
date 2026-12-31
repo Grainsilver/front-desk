@@ -80,7 +80,7 @@ async fn overview(
         "SELECT day::date AS date,
                 (SELECT count(*) FROM conversations c
                  WHERE (started_at AT TIME ZONE $3)::date = day::date
-                   AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)) AS chats,
+                   AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.speaker = 'caller')) AS chats,
                 (SELECT count(*) FROM appointments
                  WHERE status = 'booked' AND (created_at AT TIME ZONE $3)::date = day::date) AS visits
          FROM generate_series($1::timestamp, $2::timestamp, interval '1 day') AS day
@@ -95,7 +95,8 @@ async fn overview(
     let chats_while_closed = sqlx::query_scalar(
         "SELECT count(*) FROM (
              SELECT started_at AT TIME ZONE $2 AS local FROM conversations
-             WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = conversations.id)
+             WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = conversations.id
+                             AND m.speaker = 'caller')
          ) c
          WHERE c.local::date >= $1 AND NOT EXISTS (
              SELECT 1 FROM opening_hours h

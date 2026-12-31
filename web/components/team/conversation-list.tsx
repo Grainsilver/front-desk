@@ -24,6 +24,7 @@ export default async function ConversationList({ current }: { current?: string }
             <span className="flex justify-between gap-3">
               <strong className="truncate font-semibold">
                 {conversation.customer ?? "Website visitor"}
+                {conversation.channel === "voice" && <span className="font-normal"> (call)</span>}
               </strong>
               <span className="shrink-0 text-sm leading-6">
                 {when(conversation.last_message_at, data.timezone)}

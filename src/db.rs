@@ -198,8 +198,29 @@ pub async fn start_conversation(pool: &PgPool) -> Result<String, sqlx::Error> {
         .await
 }
 
+pub async fn start_call(pool: &PgPool) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar("INSERT INTO conversations (channel) VALUES ('voice') RETURNING id")
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn save_message(
+    pool: &PgPool,
+    conversation_id: &str,
+    speaker: &str,
+    body: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO messages (conversation_id, speaker, body) VALUES ($1, $2, $3)")
+        .bind(conversation_id)
+        .bind(speaker)
+        .bind(body)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn conversation_exists(pool: &PgPool, id: &str) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1)")
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM conversations WHERE id = $1 AND channel = 'chat')")
         .bind(id)
         .fetch_one(pool)
         .await

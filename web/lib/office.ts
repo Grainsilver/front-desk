@@ -47,8 +47,11 @@ export type Day = {
   activity: Step[];
 };
 
+export type Channel = "chat" | "voice";
+
 export type Conversation = {
   id: string;
+  channel: Channel;
   started_at: string;
   last_message_at: string;
   preview: string;
@@ -91,7 +94,7 @@ export type CustomerView = {
     is_upcoming: boolean;
     booked_by: string | null;
   }[];
-  chats: { id: string; started_at: string }[];
+  chats: { id: string; started_at: string; channel: Channel }[];
 };
 
 export type ServiceSettings = {

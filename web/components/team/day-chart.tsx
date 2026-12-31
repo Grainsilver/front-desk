@@ -16,7 +16,7 @@ export default function DayChart({ days }: { days: Overview["by_day"] }) {
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <span className="text-xl font-semibold">Day by day</span>
         <span className="flex gap-4 text-sm">
-          <span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-sm bg-denim" />Chats</span>
+          <span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-sm bg-denim" />Conversations</span>
           <span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-sm bg-berry" />Visits booked</span>
         </span>
       </figcaption>
@@ -43,7 +43,7 @@ export default function DayChart({ days }: { days: Overview["by_day"] }) {
               >
                 <b className="font-semibold">{short(day.date, { weekday: "short", day: "numeric", month: "short" })}</b>
                 <br />
-                {day.chats} chats, {day.visits} visits booked
+                {day.chats} conversations, {day.visits} visits booked
               </span>
             </div>
           ))}
@@ -66,7 +66,7 @@ export default function DayChart({ days }: { days: Overview["by_day"] }) {
         <summary className="cursor-pointer underline underline-offset-4">See the numbers</summary>
         <table className="mt-3 w-full max-w-md text-left">
           <thead>
-            <tr><th className="py-1">Day</th><th>Chats</th><th>Visits booked</th></tr>
+            <tr><th className="py-1">Day</th><th>Conversations</th><th>Visits booked</th></tr>
           </thead>
           <tbody>
             {days.map((day) => (

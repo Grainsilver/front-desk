@@ -146,7 +146,7 @@ async fn day(
 // ---- Conversations ----
 
 const CONVERSATION_LIST: &str = "
-    SELECT c.id, c.started_at, last.created_at AS last_message_at, last.body AS preview,
+    SELECT c.id, c.started_at, c.channel, last.created_at AS last_message_at, last.body AS preview,
            coalesce(h.customer_name, nullif(p.customer_name, ''), cu.full_name, l.full_name) AS customer,
            CASE WHEN h.status = 'open' THEN 'Call back'
                 WHEN p.done AND p.kind = 'book' THEN 'Booked'
@@ -176,6 +176,7 @@ const CONVERSATION_LIST: &str = "
 #[derive(Serialize, FromRow)]
 struct ConversationRow {
     id: String,
+    channel: String,
     started_at: DateTime<Utc>,
     last_message_at: DateTime<Utc>,
     preview: String,

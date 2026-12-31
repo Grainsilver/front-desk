@@ -1,4 +1,5 @@
 import { ReactNode } from "react";
+import { CallProvider } from "@/components/call-provider";
 import { ChatProvider } from "@/components/chat-provider";
 import FloatingChat from "@/components/floating-chat";
 
@@ -6,8 +7,10 @@ import FloatingChat from "@/components/floating-chat";
 export default function SiteShell({ children }: { children: ReactNode }) {
   return (
     <ChatProvider>
-      {children}
-      <FloatingChat />
+      <CallProvider>
+        {children}
+        <FloatingChat />
+      </CallProvider>
     </ChatProvider>
   );
 }

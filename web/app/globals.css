@@ -111,3 +111,48 @@ button.tooth-front:focus-visible {
   .typing span, .chat-rise { animation: none; }
   button.tooth-front { transition: none; }
 }
+
+/* The mouth on a voice call. --top and --bottom follow how loud each person is. */
+.mouth {
+  --top: 0;
+  --bottom: 0;
+  position: relative;
+  height: 11rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 2rem;
+  background: var(--color-ink);
+}
+.mouth-top,
+.mouth-bottom {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  gap: 0.3rem;
+  padding-inline: 1rem;
+}
+.mouth-top {
+  top: 0;
+  align-items: flex-start;
+  border-top: 2rem solid var(--color-gum);
+  translate: 0 calc(var(--top) * -1.6rem);
+}
+.mouth-bottom {
+  bottom: 0;
+  align-items: flex-end;
+  border-bottom: 1.6rem solid var(--color-gum);
+  translate: 0 calc(var(--bottom) * 1.4rem);
+}
+.mouth span {
+  flex: 1 1 0;
+  max-width: 4rem;
+  background: white;
+}
+.mouth-top span { margin-top: -0.7rem; border-radius: 50% 50% 44% 44% / 1.2rem 1.2rem 1.5rem 1.5rem; }
+.mouth-bottom span { margin-bottom: -0.6rem; border-radius: 44% 44% 50% 50% / 1.3rem 1.3rem 1rem 1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mouth-top,
+  .mouth-bottom { translate: none; }
+}

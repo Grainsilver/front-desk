@@ -144,6 +144,7 @@ struct PastOrFutureVisit {
 #[derive(Serialize, FromRow)]
 struct Chat {
     id: String,
+    channel: String,
     started_at: DateTime<Utc>,
 }
 
@@ -208,7 +209,7 @@ async fn customer(
     .await?;
 
     let chats = sqlx::query_as(
-        "SELECT id, started_at FROM conversations
+        "SELECT id, started_at, channel FROM conversations
          WHERE id IN (SELECT conversation_id FROM pending_actions WHERE phone = $1
                       UNION SELECT conversation_id FROM leads WHERE phone = $1
                       UNION SELECT conversation_id FROM handoffs WHERE phone = $1)

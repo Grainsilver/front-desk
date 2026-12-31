@@ -54,7 +54,7 @@ async function Numbers({ searchParams }: Pick<PageProps<"/team/overview">, "sear
         </p>
         <p className="mt-6 max-w-prose text-lg">
           {visits > 0 && `Your receptionist booked ${data.visits_by_receptionist} of them. `}
-          {some(data.chats, "chat", "chats")} came in.{" "}
+          {some(data.chats, "conversation", "conversations")} came in.{" "}
           {data.chats > 0 && `${data.chats_while_closed} started while the clinic was closed.`}
         </p>
       </section>

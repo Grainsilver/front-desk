@@ -10,6 +10,7 @@ mod diary;
 mod error;
 mod gemini;
 mod leads;
+mod live;
 mod models;
 mod office;
 mod routes;
@@ -17,6 +18,7 @@ mod schedule;
 mod settings;
 mod staff;
 mod tools;
+mod voice;
 
 #[tokio::main]
 async fn main() {
@@ -40,13 +42,21 @@ async fn main() {
     let agent = chat::Agent {
         pool: pool.clone(),
         gemini: gemini::Gemini::new(
-            config.gemini_api_key,
+            config.gemini_api_key.clone(),
             vec![config.gemini_model, config.gemini_backup_model],
         ),
         business_name: config.business_name,
     };
 
+    let phone = voice::Phone::new(
+        agent.clone(),
+        config.gemini_api_key,
+        config.voice_model,
+        config.web_origin,
+    );
+
     let app = routes::router(pool.clone())
+        .merge(voice::router(phone))
         .merge(chat::router(agent))
         .merge(staff::router(pool.clone()))
         .merge(office::router(pool.clone()))

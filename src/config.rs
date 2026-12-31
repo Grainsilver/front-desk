@@ -7,6 +7,8 @@ pub struct Config {
     pub gemini_api_key: String,
     pub gemini_model: String,
     pub gemini_backup_model: String,
+    pub voice_model: String,
+    pub web_origin: String,
 }
 
 impl Config {
@@ -20,10 +22,16 @@ impl Config {
             gemini_api_key: setting("GEMINI_API_KEY"),
             gemini_model: setting("GEMINI_MODEL"),
             gemini_backup_model: setting("GEMINI_BACKUP_MODEL"),
+            voice_model: setting_or("VOICE_MODEL", "gemini-4-live"),
+            web_origin: setting_or("WEB_ORIGIN", "http://localhost:3000"),
         }
     }
 }
 
 fn setting(name: &str) -> String {
     env::var(name).unwrap_or_else(|_| panic!("{name} is missing from .env"))
+}
+
+fn setting_or(name: &str, usual: &str) -> String {
+    env::var(name).unwrap_or_else(|_| usual.to_string())
 }

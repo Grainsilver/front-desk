@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import CancelVisit from "@/components/team/cancel-visit";
 import Loading from "@/components/team/loading";
 import { CustomerView, findOffice } from "@/lib/office";
-import { phone, sentence, visitTime, when } from "@/lib/words";
+import { channelName, phone, sentence, visitTime, when } from "@/lib/words";
 
 type Params = Pick<PageProps<"/team/customers/[id]">, "params">;
 
@@ -83,7 +83,7 @@ async function Details({ params }: Params) {
         </section>
 
         <section aria-labelledby="chats-title">
-          <h2 id="chats-title" className="mb-2 text-xl font-semibold">Chats with your receptionist</h2>
+          <h2 id="chats-title" className="mb-2 text-xl font-semibold">Conversations with your receptionist</h2>
           {chats.length === 0 ? (
             <p>None yet.</p>
           ) : (
@@ -91,7 +91,7 @@ async function Details({ params }: Params) {
               {chats.map((chat) => (
                 <li key={chat.id} className="border-t border-ink/15">
                   <Link href={`/team/conversations/${chat.id}`} className="block py-2.5 hover:bg-blush">
-                    Website chat, {when(chat.started_at, timezone)}
+                    {channelName(chat.channel)}, {when(chat.started_at, timezone)}
                   </Link>
                 </li>
               ))}
