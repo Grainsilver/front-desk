@@ -4,7 +4,7 @@ import ChatPanel from "@/components/chat-panel";
 import Dentists from "@/components/site/dentists";
 import Hours from "@/components/site/hours";
 import SiteShell from "@/components/site/site-shell";
-import Smile, { SmileRow } from "@/components/site/smile";
+import Smile, { MoreServices, SmileRow } from "@/components/site/smile";
 
 const REQUESTS = [
   "Are you open on Saturday?",
@@ -86,6 +86,9 @@ export default function Home() {
             <p className="max-w-[38ch] text-lg">
               These are the prices we charge today. Pick a tooth to ask the front desk about it.
             </p>
+            <Suspense>
+              <MoreServices />
+            </Suspense>
           </div>
         </section>
 

@@ -196,7 +196,7 @@ async fn customer(
         .ok_or_else(|| AppError::NotFound("we couldn't find that customer".to_string()))?;
 
     let visits = sqlx::query_as(
-        "SELECT a.id, s.name AS service, s.price_usd, a.starts_at, a.status,
+        "SELECT a.id, s.name AS service, a.price_usd, a.starts_at, a.status,
                 a.starts_at > now() AS is_upcoming, b.full_name AS booked_by
          FROM appointments a
          JOIN services s ON s.id = a.service_id

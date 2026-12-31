@@ -22,6 +22,7 @@ pub async fn book(pool: &PgPool, request: BookingRequest) -> Result<Appointment,
 
     let new = db::NewVisit {
         service_id: service.id,
+        price_usd: service.price_usd,
         starts_at: request.starts_at,
         ends_at,
         booked_by: request.booked_by,

@@ -122,3 +122,51 @@ export async function cancelVisit(_: Saved, form: FormData) {
   const path = `/appointments/${Number(form.get("id"))}/cancel`;
   return send(path, { phone: read(form, "phone") }, "Cancelled");
 }
+
+// ---- Settings ----
+
+const serviceDetails = (form: FormData) => ({
+  name: read(form, "name"),
+  price_usd: Number(form.get("price_usd")),
+  duration_minutes: Number(form.get("duration_minutes")),
+});
+
+export async function addService(_: Saved, form: FormData) {
+  return send("/admin/services", serviceDetails(form), "Added. Your receptionist offers it now");
+}
+
+export async function changeService(_: Saved, form: FormData) {
+  const body = { ...serviceDetails(form), active: read(form, "active") === "true" };
+  return send(`/admin/services/${Number(form.get("id"))}`, body, "Saved");
+}
+
+export async function saveHours(_: Saved, form: FormData): Promise<Saved> {
+  const days = [1, 2, 3, 4, 5, 6, 7]
+    .filter((day) => form.get(`open-${day}`) === "on")
+    .map((day) => ({
+      weekday: day,
+      opens: `${read(form, `opens-${day}`).slice(0, 5)}:00`,
+      closes: `${read(form, `closes-${day}`).slice(0, 5)}:00`,
+    }));
+
+  const response = await callOffice("/admin/hours", "POST", { days });
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const problem = String(answer.error ?? "that didn't save");
+    return { problem: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.` };
+  }
+
+  revalidatePath("/team", "layout");
+  const outside = Number(answer.visits_outside);
+  if (outside === 0) return { done: "Saved" };
+  return {
+    done:
+      outside === 1
+        ? "Saved. 1 visit is already booked outside these hours. It is still in your calendar."
+        : `Saved. ${outside} visits are already booked outside these hours. They are still in your calendar.`,
+  };
+}
+
+export async function saveFacts(_: Saved, form: FormData) {
+  return send("/admin/facts", { facts: read(form, "facts") }, "Saved. Your receptionist knows this now");
+}

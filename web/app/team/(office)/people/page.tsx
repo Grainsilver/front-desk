@@ -22,8 +22,8 @@ async function Team() {
       <section className="min-w-0">
         <h1 className="text-4xl font-bold leading-none tracking-tight">People</h1>
         <p className="mt-2.5 max-w-prose">
-          Front desk sees visits, leads, conversations and call-backs. Admins also see the overview and
-          this page.
+          Front desk sees visits, leads, conversations and call-backs. Admins also see the overview,
+          this page and the settings.
         </p>
         <ul className="mt-7 border-b border-ink/15">
           {team.map((person) => (

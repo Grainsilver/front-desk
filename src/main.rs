@@ -14,6 +14,7 @@ mod models;
 mod office;
 mod routes;
 mod schedule;
+mod settings;
 mod staff;
 mod tools;
 
@@ -51,6 +52,7 @@ async fn main() {
         .merge(office::router(pool.clone()))
         .merge(leads::router(pool.clone()))
         .merge(diary::router(pool.clone()))
+        .merge(settings::router(pool.clone()))
         .merge(admin::router(pool));
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))

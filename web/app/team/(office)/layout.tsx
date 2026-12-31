@@ -37,6 +37,7 @@ async function AdminLinks() {
       <span aria-hidden="true" className="hidden bg-white/25 lg:mx-3 lg:my-3 lg:block lg:h-px" />
       <NavLink href="/team/overview" label="Overview" />
       <NavLink href="/team/people" label="People" />
+      <NavLink href="/team/settings" label="Settings" />
     </>
   );
 }

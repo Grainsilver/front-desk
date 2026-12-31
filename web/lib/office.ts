@@ -94,6 +94,20 @@ export type CustomerView = {
   chats: { id: string; started_at: string }[];
 };
 
+export type ServiceSettings = {
+  id: number;
+  name: string;
+  price_usd: number;
+  duration_minutes: number;
+  active: boolean;
+};
+
+export type Settings = {
+  services: ServiceSettings[];
+  hours: { weekday: number; opens: string; closes: string }[];
+  facts: string;
+};
+
 export type Role = "admin" | "staff";
 export type Me = { id: number; full_name: string; email: string; role: Role };
 export type TeamMember = Me & { active: boolean };

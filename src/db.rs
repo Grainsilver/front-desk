@@ -27,13 +27,13 @@ pub async fn ping(pool: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 pub async fn list_services(pool: &PgPool) -> Result<Vec<Service>, sqlx::Error> {
-    sqlx::query_as("SELECT id, name, price_usd, duration_minutes FROM services ORDER BY name")
+    sqlx::query_as("SELECT id, name, price_usd, duration_minutes FROM services WHERE active ORDER BY name")
         .fetch_all(pool)
         .await
 }
 
 pub async fn find_service(pool: &PgPool, name: &str) -> Result<Option<Service>, sqlx::Error> {
-    sqlx::query_as("SELECT id, name, price_usd, duration_minutes FROM services WHERE name = $1")
+    sqlx::query_as("SELECT id, name, price_usd, duration_minutes FROM services WHERE name = $1 AND active")
         .bind(name)
         .fetch_optional(pool)
         .await
@@ -41,6 +41,7 @@ pub async fn find_service(pool: &PgPool, name: &str) -> Result<Option<Service>, 
 
 pub struct NewVisit {
     pub service_id: i64,
+    pub price_usd: i32,
     pub starts_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
     pub booked_by: Option<i64>,
@@ -65,8 +66,8 @@ pub async fn book(
     .await?;
 
     let appointment = sqlx::query_as(
-        "INSERT INTO appointments (customer_id, service_id, starts_at, ends_at, booked_by)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO appointments (customer_id, service_id, starts_at, ends_at, booked_by, price_usd)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id, starts_at, ends_at, status",
     )
     .bind(customer_id)
@@ -74,6 +75,7 @@ pub async fn book(
     .bind(visit.starts_at)
     .bind(visit.ends_at)
     .bind(visit.booked_by)
+    .bind(visit.price_usd)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -85,6 +87,11 @@ pub async fn timezone(pool: &PgPool) -> Result<String, sqlx::Error> {
     sqlx::query_scalar("SELECT timezone FROM business")
         .fetch_one(pool)
         .await
+}
+
+// Anything the clinic has written down for its receptionist.
+pub async fn facts(pool: &PgPool) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar("SELECT facts FROM business").fetch_one(pool).await
 }
 
 pub async fn opening_hours(

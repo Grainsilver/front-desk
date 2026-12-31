@@ -119,11 +119,12 @@ async fn overview(
     .await?;
 
     let services = sqlx::query_as(
-        "SELECT s.name, count(a.id) AS visits, count(a.id) * s.price_usd AS value_usd
+        "SELECT s.name, count(a.id) AS visits, coalesce(sum(a.price_usd), 0) AS value_usd
          FROM services s
          LEFT JOIN appointments a ON a.service_id = s.id AND a.status = 'booked'
               AND (a.created_at AT TIME ZONE $2)::date >= $1
-         GROUP BY s.id ORDER BY visits DESC, s.name",
+         GROUP BY s.id HAVING s.active OR count(a.id) > 0
+         ORDER BY visits DESC, s.name",
     )
     .bind(first)
     .bind(timezone.name())

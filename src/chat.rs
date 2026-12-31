@@ -91,6 +91,15 @@ impl Agent {
         let timezone = schedule::load_timezone(&self.pool).await?;
         let mut instructions =
             instructions(&self.business_name, Utc::now().with_timezone(&timezone));
+
+        let facts = db::facts(&self.pool).await?;
+        if !facts.is_empty() {
+            instructions.push_str(&format!(
+                " The clinic also wants you to know: <facts>{facts}</facts> \
+                 Use these facts when they answer the caller's question. \
+                 If neither they nor your tools have the answer, say you don't know."
+            ));
+        }
         instructions.push_str(&actions::note(call).await?);
 
         for model in &self.gemini.models {

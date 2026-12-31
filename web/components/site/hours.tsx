@@ -1,8 +1,5 @@
 import { loadHours } from "@/lib/clinic";
 
-const FIRST = 8;
-const LAST = 18;
-
 const toHours = (time: string) => Number(time.slice(0, 2)) + Number(time.slice(3, 5)) / 60;
 
 function clock(time: string) {
@@ -17,6 +14,10 @@ export default async function Hours() {
   if (week.length === 0) {
     return <p className="mt-8 text-lg">Ask the front desk when we&apos;re open today.</p>;
   }
+
+  // The bars run from 8 AM to 6 PM, or longer if the clinic is open longer.
+  const first = Math.min(8, ...week.flatMap(({ opens }) => (opens ? [Math.floor(toHours(opens))] : [])));
+  const last = Math.max(18, ...week.flatMap(({ closes }) => (closes ? [Math.ceil(toHours(closes))] : [])));
 
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -37,8 +38,8 @@ export default async function Hours() {
                   day === today ? "bg-berry text-white" : "bg-gum"
                 }`}
                 style={{
-                  left: `${((toHours(opens) - FIRST) / (LAST - FIRST)) * 100}%`,
-                  width: `${((toHours(closes) - toHours(opens)) / (LAST - FIRST)) * 100}%`,
+                  left: `${((toHours(opens) - first) / (last - first)) * 100}%`,
+                  width: `${((toHours(closes) - toHours(opens)) / (last - first)) * 100}%`,
                 }}
               >
                 <span>{clock(opens)}</span>
