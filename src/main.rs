@@ -18,6 +18,7 @@ mod live;
 mod models;
 mod office;
 mod reader;
+mod requests;
 mod routes;
 mod schedule;
 mod settings;
@@ -68,6 +69,7 @@ async fn main() {
         .merge(chat::router(agent))
         .merge(staff::router(pool.clone()))
         .merge(office::router(pool.clone()))
+        .merge(requests::router(pool.clone()))
         .merge(leads::router(pool.clone()))
         .merge(diary::router(pool.clone()))
         .merge(settings::router(pool.clone()))

@@ -208,9 +208,10 @@ mod tests {
 
     #[test]
     fn every_tool_waits_for_its_answer() {
-        let tools = declare_tools(&crate::tools::menu());
+        let menu = crate::tools::menu_for(&[]);
+        let tools = declare_tools(&menu);
 
-        assert_eq!(tools.len(), crate::tools::menu().as_array().unwrap().len());
+        assert_eq!(tools.len(), menu.as_array().unwrap().len());
         assert!(tools.iter().all(|tool| tool["behavior"] == "BLOCKING"));
 
         // A tool with no details must leave the empty list out.

@@ -132,7 +132,7 @@ async fn hold_call(phone: &Phone, browser: &mut WebSocket) -> Result<&'static st
         .await?;
     let instructions = format!("{briefing}{SPOKEN_RULES}");
 
-    let menu = tools::menu();
+    let menu = tools::menu(pool).await?;
     let opening = LiveSession::open(&phone.api_key, &phone.model, &instructions, &menu);
     let mut gemini = tokio::time::timeout(Duration::from_secs(12), opening)
         .await

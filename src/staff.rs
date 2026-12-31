@@ -26,6 +26,12 @@ pub struct StaffMember {
     pub role: String,
 }
 
+impl StaffMember {
+    pub fn is_admin(&self) -> bool {
+        self.role == "admin"
+    }
+}
+
 #[derive(FromRow)]
 struct LoginRow {
     id: i64,
@@ -171,7 +177,7 @@ pub async fn require_admin(
     request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    if staff.role != "admin" {
+    if !staff.is_admin() {
         return Err(AppError::Forbidden("only an admin can do this".to_string()));
     }
     Ok(next.run(request).await)

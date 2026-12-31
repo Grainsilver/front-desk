@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
 
 use crate::error::AppError;
+use crate::requests;
 use crate::schedule;
 use crate::staff::{self, StaffMember};
 
@@ -19,6 +20,7 @@ pub fn router(pool: PgPool) -> Router {
         .route("/admin/overview", get(overview))
         .route("/admin/staff", get(list_staff).post(add_staff))
         .route("/admin/staff/{id}", post(change_staff))
+        .route("/admin/staff/{id}/work", post(change_work))
         .route("/admin/staff/{id}/password", post(reset_password))
         .route_layer(middleware::from_fn(staff::require_admin))
         .route_layer(middleware::from_fn_with_state(pool.clone(), staff::require_staff))
@@ -166,6 +168,9 @@ struct TeamMember {
     email: String,
     role: String,
     active: bool,
+    away: bool,
+    job_ids: Vec<i64>,
+    open_requests: i64,
 }
 
 #[derive(Deserialize)]
@@ -174,6 +179,14 @@ struct NewStaff {
     email: String,
     role: String,
     password: String,
+    #[serde(default)]
+    job_ids: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+struct Work {
+    job_ids: Vec<i64>,
+    away: bool,
 }
 
 #[derive(Deserialize)]
@@ -189,7 +202,11 @@ struct NewPassword {
 
 async fn list_staff(State(pool): State<PgPool>) -> Result<Json<Vec<TeamMember>>, AppError> {
     let team = sqlx::query_as(
-        "SELECT id, full_name, email, role, active FROM staff ORDER BY active DESC, full_name",
+        "SELECT id, full_name, email, role, active, away,
+                ARRAY(SELECT job_id FROM staff_jobs WHERE staff_id = staff.id ORDER BY job_id) AS job_ids,
+                (SELECT count(*) FROM handoffs
+                 WHERE assigned_to = staff.id AND status = 'open') AS open_requests
+         FROM staff ORDER BY active DESC, full_name",
     )
     .fetch_all(&pool)
     .await?;
@@ -209,21 +226,59 @@ async fn add_staff(
     check_role(&person.role)?;
     let hash = staff::new_password_hash(person.password).await?;
 
-    let added = sqlx::query(
+    let mut tx = pool.begin().await?;
+    let added: Option<i64> = sqlx::query_scalar(
         "INSERT INTO staff (full_name, email, password_hash, role) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (email) DO NOTHING",
+         ON CONFLICT (email) DO NOTHING RETURNING id",
     )
     .bind(full_name)
     .bind(&email)
     .bind(hash)
     .bind(&person.role)
-    .execute(&pool)
+    .fetch_optional(&mut *tx)
     .await?;
 
-    if added.rows_affected() == 0 {
-        return Err(AppError::Conflict("someone already uses that email".to_string()));
-    }
+    let id = added
+        .ok_or_else(|| AppError::Conflict("someone already uses that email".to_string()))?;
+    save_jobs(&mut tx, id, &person.job_ids).await?;
+    tx.commit().await?;
+
+    // The new person may be the one a waiting customer needs.
+    requests::hand_out(&pool).await?;
     Ok(StatusCode::CREATED)
+}
+
+// Which jobs someone does, and whether they are away. Admins can change their own.
+async fn change_work(
+    State(pool): State<PgPool>,
+    Path(id): Path<i64>,
+    Json(work): Json<Work>,
+) -> Result<StatusCode, AppError> {
+    let mut tx = pool.begin().await?;
+    let saved = sqlx::query("UPDATE staff SET away = $2 WHERE id = $1")
+        .bind(id)
+        .bind(work.away)
+        .execute(&mut *tx)
+        .await?;
+    found(saved.rows_affected())?;
+    save_jobs(&mut tx, id, &work.job_ids).await?;
+    tx.commit().await?;
+
+    requests::hand_out(&pool).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn save_jobs(tx: &mut sqlx::PgConnection, id: i64, job_ids: &[i64]) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM staff_jobs WHERE staff_id = $1").bind(id).execute(&mut *tx).await?;
+    // Joining the jobs table leaves out any that were deleted a moment ago.
+    sqlx::query(
+        "INSERT INTO staff_jobs (staff_id, job_id) SELECT $1, id FROM jobs WHERE id = ANY($2)",
+    )
+    .bind(id)
+    .bind(job_ids)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 async fn change_staff(
@@ -250,6 +305,8 @@ async fn change_staff(
     if !change.active {
         log_out_everywhere(&pool, id).await?;
     }
+    // Nobody's customer should wait for someone who can't log in any more.
+    requests::hand_out(&pool).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

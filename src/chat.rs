@@ -129,7 +129,7 @@ impl Agent {
         instructions: &str,
         history: &[Value],
     ) -> Result<String, AppError> {
-        let menu = tools::menu();
+        let menu = tools::menu(call.pool).await?;
         let mut history = history.to_vec();
 
         for _ in 0..MAX_ROUNDS {
@@ -174,7 +174,8 @@ fn instructions(business_name: &str, now: DateTime<Tz>) -> String {
          Use confirm only after they say yes, and only say it is done if confirm returned done: true. \
          If your tools and notes don't answer a question about the clinic, such as its policies \
          or what to expect, use search_documents before you say you don't know. \
-         If they want a person, or you can't help, get their name and number and use request_human. \
+         If they want a person, or you can't help, get their name and number and use request_human \
+         with the job that fits best. Tell them who will call, such as the billing team. \
          If they are interested but not ready to book, offer once to take their name and number \
          so the team can follow up. If they agree, use keep_in_touch. If not, don't ask again. \
          If it sounds like a medical emergency, tell them to call 911 now. \

@@ -1,9 +1,8 @@
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
     middleware,
-    routing::{get, post},
-    Json, Router,
+    routing::get,
+    Extension, Json, Router,
 };
 use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -12,8 +11,9 @@ use sqlx::{FromRow, PgPool};
 
 use crate::db;
 use crate::error::AppError;
+use crate::requests::{self, Request};
 use crate::schedule;
-use crate::staff;
+use crate::staff::{self, StaffMember};
 
 // The routes behind the clinic's own screens. All of them need a staff login.
 pub fn router(pool: PgPool) -> Router {
@@ -21,7 +21,6 @@ pub fn router(pool: PgPool) -> Router {
         .route("/office/day", get(day))
         .route("/office/conversations", get(conversations))
         .route("/office/conversations/{id}", get(conversation))
-        .route("/office/handoffs/{id}/close", post(close_handoff))
         .route_layer(middleware::from_fn_with_state(pool.clone(), staff::require_staff))
         .with_state(pool)
 }
@@ -42,7 +41,8 @@ struct DayView {
     opens: Option<NaiveTime>,
     closes: Option<NaiveTime>,
     visits: Vec<Visit>,
-    handoffs: Vec<Handoff>,
+    sees_everything: bool,
+    handoffs: Vec<Request>,
     activity: Vec<Step>,
 }
 
@@ -59,16 +59,6 @@ pub struct Visit {
 }
 
 #[derive(Serialize, FromRow)]
-struct Handoff {
-    id: i64,
-    conversation_id: String,
-    customer_name: String,
-    phone: String,
-    reason: String,
-    created_at: DateTime<Utc>,
-}
-
-#[derive(Serialize, FromRow)]
 struct Step {
     id: i64,
     conversation_id: String,
@@ -81,6 +71,7 @@ struct Step {
 
 async fn day(
     State(pool): State<PgPool>,
+    Extension(me): Extension<StaffMember>,
     Query(query): Query<DayQuery>,
 ) -> Result<Json<DayView>, AppError> {
     let timezone = schedule::load_timezone(&pool).await?;
@@ -106,12 +97,7 @@ async fn day(
     .fetch_all(&pool)
     .await?;
 
-    let handoffs = sqlx::query_as(
-        "SELECT id, conversation_id, customer_name, phone, reason, created_at
-         FROM handoffs WHERE status = 'open' ORDER BY created_at",
-    )
-    .fetch_all(&pool)
-    .await?;
+    let handoffs = requests::open_for(&pool, &me).await?;
 
     // Only what an owner would care about: things done, people passed on, times turned down.
     let activity = sqlx::query_as(
@@ -138,6 +124,7 @@ async fn day(
         opens: hours.as_ref().map(|h| h.opens),
         closes: hours.as_ref().map(|h| h.closes),
         visits,
+        sees_everything: me.is_admin(),
         handoffs,
         activity,
     }))
@@ -246,31 +233,4 @@ async fn conversation(
         messages,
         steps,
     }))
-}
-
-// ---- Call-backs ----
-
-async fn close_handoff(
-    State(pool): State<PgPool>,
-    Path(id): Path<i64>,
-) -> Result<StatusCode, AppError> {
-    // Someone who has been called back is no longer a new lead.
-    let closed = sqlx::query(
-        "WITH called AS (
-             UPDATE handoffs SET status = 'closed' WHERE id = $1 AND status = 'open'
-             RETURNING phone
-         ), moved_on AS (
-             UPDATE leads SET status = 'contacted', updated_at = now()
-             WHERE status = 'new' AND phone IN (SELECT phone FROM called)
-         )
-         SELECT phone FROM called",
-    )
-    .bind(id)
-    .execute(&pool)
-    .await?;
-
-    if closed.rows_affected() == 0 {
-        return Err(AppError::NotFound("that call-back is already done".to_string()));
-    }
-    Ok(StatusCode::NO_CONTENT)
 }

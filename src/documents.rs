@@ -222,7 +222,7 @@ async fn check(agent: &Agent, id: i64) -> Result<(), AppError> {
     let ai = ask_ai(agent, &checks::ai_instructions(&services, &hours), &pages).await;
     let ai_checked = ai.is_ok();
     match ai {
-        Ok(found) => flags.extend(found),
+        Ok(found) => flags = checks::merge(flags, found),
         Err(error) => {
             let (_, message) = error.explain();
             tracing::warn!("the AI could not check a document: {message}");

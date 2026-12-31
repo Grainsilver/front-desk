@@ -55,12 +55,6 @@ export async function logOut() {
   }).catch(() => null);
 }
 
-export async function markAsCalled(form: FormData) {
-  const id = Number(form.get("id"));
-  if (Number.isInteger(id)) await callOffice(`/office/handoffs/${id}/close`, "POST");
-  revalidatePath("/team", "layout");
-}
-
 // ---- Forms that can go wrong: they say what happened, next to the button ----
 
 export type Saved = { problem?: string; done?: string };
@@ -82,6 +76,17 @@ async function send(
 
 const read = (form: FormData, field: string) => String(form.get(field) ?? "");
 
+const jobIds = (form: FormData) => form.getAll("job_ids").map(Number);
+
+export async function closeRequest(_: Saved, form: FormData) {
+  return send(`/office/requests/${Number(form.get("id"))}/close`, undefined, "Done");
+}
+
+export async function assignRequest(_: Saved, form: FormData) {
+  const body = { staff_id: Number(form.get("staff_id")) };
+  return send(`/admin/requests/${Number(form.get("id"))}/assign`, body, "Saved");
+}
+
 export async function saveLead(_: Saved, form: FormData) {
   const body = { status: read(form, "status"), notes: read(form, "notes") };
   return send(`/office/leads/${Number(form.get("id"))}`, body, "Saved");
@@ -93,6 +98,7 @@ export async function addPerson(_: Saved, form: FormData) {
     email: read(form, "email"),
     role: read(form, "role"),
     password: read(form, "password"),
+    job_ids: jobIds(form),
   };
   return send("/admin/staff", body, `${body.full_name.trim()} can log in now`);
 }
@@ -100,6 +106,11 @@ export async function addPerson(_: Saved, form: FormData) {
 export async function changeAccess(_: Saved, form: FormData) {
   const body = { role: read(form, "role"), active: read(form, "active") === "true" };
   return send(`/admin/staff/${Number(form.get("id"))}`, body, "Saved");
+}
+
+export async function changeWork(_: Saved, form: FormData) {
+  const body = { job_ids: jobIds(form), away: read(form, "away") === "true" };
+  return send(`/admin/staff/${Number(form.get("id"))}/work`, body, "Saved");
 }
 
 export async function resetPassword(_: Saved, form: FormData) {
@@ -174,6 +185,25 @@ export async function saveHours(_: Saved, form: FormData): Promise<Saved> {
 
 export async function saveFacts(_: Saved, form: FormData) {
   return send("/admin/facts", { facts: read(form, "facts") }, "Saved. Your receptionist knows this now");
+}
+
+// ---- Jobs ----
+
+const jobDetails = (form: FormData) => ({
+  name: read(form, "name"),
+  description: read(form, "description"),
+});
+
+export async function addJob(_: Saved, form: FormData) {
+  return send("/admin/jobs", jobDetails(form), "Added. Now choose who does it");
+}
+
+export async function changeJob(_: Saved, form: FormData) {
+  return send(`/admin/jobs/${Number(form.get("id"))}`, jobDetails(form), "Saved");
+}
+
+export async function deleteJob(_: Saved, form: FormData) {
+  return send(`/admin/jobs/${Number(form.get("id"))}`, undefined, "Deleted", "DELETE");
 }
 
 // ---- Documents ----

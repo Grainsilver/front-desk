@@ -119,28 +119,3 @@ pub async fn log_tool(
     .await?;
     Ok(())
 }
-
-// Each conversation has at most one open request. Asking again updates it.
-pub async fn save_handoff(
-    pool: &PgPool,
-    conversation_id: &str,
-    customer_name: &str,
-    phone: &str,
-    reason: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO handoffs (conversation_id, customer_name, phone, reason)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (conversation_id) WHERE status = 'open' DO UPDATE SET
-             customer_name = EXCLUDED.customer_name,
-             phone = EXCLUDED.phone,
-             reason = EXCLUDED.reason",
-    )
-    .bind(conversation_id)
-    .bind(customer_name)
-    .bind(phone)
-    .bind(reason)
-    .execute(pool)
-    .await?;
-    Ok(())
-}

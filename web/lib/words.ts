@@ -93,7 +93,7 @@ export function describeStep(step: Step): { title: string; detail: string; impor
     case "request_human":
       return succeeded
         ? {
-            title: `Passed ${text(input.customer_name)} to your team`,
+            title: `Passed ${text(input.customer_name)} to ${text(result.job) || "your team"}`,
             detail: text(input.reason),
             important: true,
           }

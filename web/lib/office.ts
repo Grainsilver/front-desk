@@ -16,6 +16,7 @@ export type Visit = {
   booked_by: string | null;
 };
 
+// A customer who needs a person.
 export type Handoff = {
   id: number;
   conversation_id: string;
@@ -23,7 +24,19 @@ export type Handoff = {
   phone: string;
   reason: string;
   created_at: string;
+  job: string | null;
+  assigned_to: number | null;
+  assigned_name: string | null;
 };
+
+export type Requests = {
+  timezone: string;
+  sees_everything: boolean;
+  requests: Handoff[];
+  people: { id: number; full_name: string }[];
+};
+
+export type Job = { id: number; name: string; description: string };
 
 export type Step = {
   id: number;
@@ -43,6 +56,7 @@ export type Day = {
   opens: string | null;
   closes: string | null;
   visits: Visit[];
+  sees_everything: boolean;
   handoffs: Handoff[];
   activity: Step[];
 };
@@ -113,7 +127,12 @@ export type Settings = {
 
 export type Role = "admin" | "staff";
 export type Me = { id: number; full_name: string; email: string; role: Role };
-export type TeamMember = Me & { active: boolean };
+export type TeamMember = Me & {
+  active: boolean;
+  away: boolean;
+  job_ids: number[];
+  open_requests: number;
+};
 
 export type LeadStatus = "new" | "contacted" | "booked" | "lost";
 export type Lead = {

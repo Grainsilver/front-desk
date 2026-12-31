@@ -75,7 +75,7 @@ async function Numbers({ searchParams }: Pick<PageProps<"/team/overview">, "sear
                 </li>
               ))}
               <li className="border-t border-ink/15">
-                <Link href="/team/call-backs" className="flex justify-between py-2.5 hover:bg-blush">
+                <Link href="/team/requests" className="flex justify-between py-2.5 hover:bg-blush">
                   <span>Waiting for a call right now</span>
                   <strong className="font-semibold">{data.waiting_for_call}</strong>
                 </Link>

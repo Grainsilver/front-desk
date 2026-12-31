@@ -8,6 +8,7 @@ use crate::db;
 use crate::error::AppError;
 use crate::leads;
 use crate::models::{BookingRequest, RescheduleRequest, UpcomingAppointment};
+use crate::requests;
 use crate::schedule;
 use crate::tools::{text, Call};
 
@@ -215,12 +216,21 @@ pub async fn request_human(call: &Call<'_>, input: &Value) -> Result<Value, AppE
         return Err(AppError::BadRequest("we need a name and a reason".to_string()));
     }
 
-    agent_db::save_handoff(call.pool, call.conversation_id, customer_name, &phone, &reason).await?;
+    // A job we don't know must not lose the request. An admin decides who takes it.
+    let wanted = input["job"].as_str().unwrap_or_default().trim().to_lowercase();
+    let job = requests::jobs(call.pool)
+        .await?
+        .into_iter()
+        .find(|job| job.name.to_lowercase() == wanted);
+    let job_id = job.as_ref().map(|job| job.id);
+
+    requests::save(call.pool, call.conversation_id, customer_name, &phone, &reason, job_id).await?;
     save_lead(call, customer_name, &phone, &reason).await;
 
     Ok(json!({
         "done": true,
-        "note": "A member of the team will call them back. Don't promise a time.",
+        "job": job.map(|job| job.name),
+        "note": "Someone who looks after this will call them back. Don't promise a time.",
     }))
 }
 

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import Loading from "@/components/team/loading";
-import CallBack from "@/components/team/call-back";
+import RequestCard from "@/components/team/request-card";
 import Timeline from "@/components/team/timeline";
 import { Day, loadOffice } from "@/lib/office";
 import { describeStep, longDate, shiftDate, when } from "@/lib/words";
@@ -37,8 +37,10 @@ async function DayPage({ searchParams }: Pick<PageProps<"/team">, "searchParams"
             <p className="mt-2.5">
               {count(day.visits.length, "visit", "visits")}.{" "}
               {waiting === 0
-                ? "Nobody is waiting for a call."
-                : `${waiting} ${waiting === 1 ? "person is" : "people are"} waiting for a call.`}
+                ? `Nobody is waiting ${day.sees_everything ? "for a call" : "for you"}.`
+                : `${waiting} ${waiting === 1 ? "person is" : "people are"} waiting ${
+                    day.sees_everything ? "for a call" : "for you"
+                  }.`}
             </p>
           </div>
           <nav aria-label="Change day" className="flex flex-wrap gap-2">
@@ -55,13 +57,13 @@ async function DayPage({ searchParams }: Pick<PageProps<"/team">, "searchParams"
 
       <aside className="min-w-0 space-y-10">
         <section aria-labelledby="calls-title" className="rounded-[1.75rem] bg-blush p-5 sm:p-6">
-          <h2 id="calls-title" className="mb-3 text-xl font-semibold">Waiting for a call back</h2>
+          <h2 id="calls-title" className="mb-3 text-xl font-semibold">{day.sees_everything ? "Waiting for a call back" : "Your requests"}</h2>
           {waiting === 0 ? (
-            <p>Nobody right now. People who ask for a person will show up here.</p>
+            <p>Nobody right now. When a customer needs a person, they show up here.</p>
           ) : (
             <ul className="divide-y divide-gum">
               {day.handoffs.map((person) => (
-                <CallBack key={person.id} person={person} timeZone={day.timezone} />
+                <RequestCard key={person.id} request={person} timeZone={day.timezone} showsWho={day.sees_everything} />
               ))}
             </ul>
           )}

@@ -194,6 +194,22 @@ pub fn read_report(report: &Value, parts: &[(i32, String)]) -> Result<Vec<Flag>,
     Ok(flags)
 }
 
+// Both checks can notice the same wrong price. The plain one names your price, so it stays.
+pub fn merge(mut plain: Vec<Flag>, found_by_ai: Vec<Flag>) -> Vec<Flag> {
+    let is_repeat = |flag: &Flag| {
+        flag.category == "Contradiction"
+            && MONEY.is_match(&flag.quote)
+            && plain.iter().any(|other| {
+                other.category == "Different price"
+                    && other.page == flag.page
+                    && simplify(&other.quote).contains(&simplify(&flag.quote))
+            })
+    };
+    let new: Vec<Flag> = found_by_ai.into_iter().filter(|flag| !is_repeat(flag)).collect();
+    plain.extend(new);
+    plain
+}
+
 fn page_of(parts: &[(i32, String)], quote: &str) -> Option<i32> {
     let quote = simplify(quote);
     if quote.chars().count() < 4 {
@@ -278,6 +294,22 @@ mod tests {
         assert_eq!(found("take two \"tablets\"")[0].page, 2);
         assert_eq!(found("two \"tablets\" every day.")[0].page, 2);
         assert!(found("take nine tablets").is_empty());
+    }
+
+    #[test]
+    fn the_same_wrong_price_is_shown_once() {
+        let ai = |quote: &str| Flag {
+            severity: "high".to_string(),
+            category: "Contradiction".to_string(),
+            page: 1,
+            quote: quote.to_string(),
+            problem: String::new(),
+            suggestion: String::new(),
+            found_by_ai: true,
+        };
+        let flags = merge(check("Cleaning $120"), vec![ai("cleaning  $120"), ai("Open on Sundays")]);
+        let quotes: Vec<&str> = flags.iter().map(|flag| flag.quote.as_str()).collect();
+        assert_eq!(quotes, ["Cleaning $120", "Open on Sundays"]);
     }
 
     #[test]

@@ -8,11 +8,14 @@ use crate::db;
 use crate::error::AppError;
 use crate::gemini::Gemini;
 use crate::library;
+use crate::requests::{self, Job};
 use crate::schedule;
 
 const DAYS: [&str; 7] = [
     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
 ];
+
+const OTHER_JOB: &str = "Something else";
 
 // Which conversation a tool is working for, and how far along it is.
 pub struct Call<'a> {
@@ -22,8 +25,40 @@ pub struct Call<'a> {
     pub turn: i64,
 }
 
-// The menu of tools Gemini may ask for.
-pub fn menu() -> Value {
+// The menu of tools Gemini may ask for, with the clinic's own list of jobs filled in.
+pub async fn menu(pool: &PgPool) -> Result<Value, AppError> {
+    Ok(menu_for(&requests::jobs(pool).await?))
+}
+
+pub fn menu_for(jobs: &[Job]) -> Value {
+    let mut menu = basic_menu();
+    let request_human = menu
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|tool| tool["name"] == "request_human");
+
+    if let Some(tool) = request_human.filter(|_| !jobs.is_empty()) {
+        let mut names: Vec<&str> = jobs.iter().map(|job| job.name.as_str()).collect();
+        names.push(OTHER_JOB);
+        let meanings: Vec<String> =
+            jobs.iter().map(|job| format!("{}: {}", job.name, job.description)).collect();
+
+        let parameters = &mut tool["parameters"];
+        parameters["properties"]["job"] = json!({
+            "type": "string",
+            "enum": names,
+            "description": format!(
+                "What kind of help they need. {}. Use {OTHER_JOB} if none of these fit.",
+                meanings.join(". ")
+            ),
+        });
+        parameters["required"] = json!(["customer_name", "phone", "reason", "job"]);
+    }
+    menu
+}
+
+fn basic_menu() -> Value {
     json!([
         {
             "type": "function",
@@ -245,6 +280,21 @@ pub fn text<'a>(input: &'a Value, field: &str) -> Result<&'a str, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_receptionist_can_only_pick_real_jobs() {
+        let job = Job { id: 1, name: "Billing".to_string(), description: "Refunds".to_string() };
+        let find = |menu: Value| {
+            let tools = menu.as_array().unwrap().clone();
+            tools.into_iter().find(|tool| tool["name"] == "request_human").unwrap()
+        };
+
+        let tool = find(menu_for(&[job]));
+        assert_eq!(tool["parameters"]["properties"]["job"]["enum"], json!(["Billing", OTHER_JOB]));
+
+        let without = find(menu_for(&[]));
+        assert!(without["parameters"]["properties"].get("job").is_none());
+    }
 
     #[test]
     fn missing_details_are_refused() {
