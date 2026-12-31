@@ -5,7 +5,7 @@ import FloatingChat from "@/components/floating-chat";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Bright Smile Dental",
+  title: "BSD",
   description: "Ask a question or book a visit with our front desk, day or night.",
 };
 

@@ -6,7 +6,7 @@ export type Message = { from: "caller" | "receptionist"; text: string };
 
 const WELCOME: Message = {
   from: "receptionist",
-  text: "Hi, this is Bright Smile Dental. What can I help you with?",
+  text: "Hi, this is BSD. What can I help you with?",
 };
 
 type ChatState = {

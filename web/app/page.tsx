@@ -44,7 +44,7 @@ export default function Home() {
       <div className="bg-gum">
         <header className={`${wide} flex items-center justify-between gap-6 py-6`}>
           <a href="#top" className="text-xl font-bold tracking-tight">
-            Bright Smile Dental
+            BSD
           </a>
           <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">
             <a href="#services" className="underline-offset-4 hover:underline">Services</a>
@@ -149,7 +149,7 @@ export default function Home() {
 
       <footer className="bg-ink text-white">
         <div className={`${wide} flex flex-col gap-3 pb-28 pt-12 sm:pb-12`}>
-          <p className="text-2xl font-bold tracking-tight">Bright Smile Dental</p>
+          <p className="text-2xl font-bold tracking-tight">BSD</p>
           <p className="max-w-[60ch]">
             This is a made-up clinic, built as a portfolio demo. The dentists aren&apos;t real
             people. Please don&apos;t enter real names or phone numbers.
