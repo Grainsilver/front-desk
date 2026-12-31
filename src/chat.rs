@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::{extract::State, routing::post, Json, Router};
 use chrono::{DateTime, Days, Utc};
 use chrono_tz::Tz;
@@ -14,6 +16,7 @@ use crate::schedule;
 use crate::tools;
 
 const MAX_ROUNDS: usize = 6;
+const PATIENCE: Duration = Duration::from_secs(12);
 
 #[derive(Clone)]
 pub struct Agent {
@@ -63,6 +66,7 @@ async fn chat(
 
     let call = tools::Call {
         pool: &agent.pool,
+        gemini: &agent.gemini,
         conversation_id: &conversation_id,
         turn: agent_db::current_turn(&agent.pool, &conversation_id).await?,
     };
@@ -129,7 +133,7 @@ impl Agent {
         let mut history = history.to_vec();
 
         for _ in 0..MAX_ROUNDS {
-            let steps = self.gemini.next_steps(model, instructions, &menu, &history).await?;
+            let steps = self.gemini.next_steps(model, instructions, &menu, &history, PATIENCE).await?;
             history.extend(steps.iter().cloned());
 
             let requests: Vec<_> = steps.iter().filter(|s| s["type"] == "function_call").collect();
@@ -168,6 +172,8 @@ fn instructions(business_name: &str, now: DateTime<Tz>) -> String {
          If the caller hasn't told you something you need, ask. Never assume it. \
          Prepare the booking, move or cancellation, read it back, and ask if it is right. \
          Use confirm only after they say yes, and only say it is done if confirm returned done: true. \
+         If your tools and notes don't answer a question about the clinic, such as its policies \
+         or what to expect, use search_documents before you say you don't know. \
          If they want a person, or you can't help, get their name and number and use request_human. \
          If they are interested but not ready to book, offer once to take their name and number \
          so the team can follow up. If they agree, use keep_in_touch. If not, don't ask again. \

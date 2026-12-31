@@ -65,8 +65,13 @@ export async function markAsCalled(form: FormData) {
 
 export type Saved = { problem?: string; done?: string };
 
-async function send(path: string, body: unknown, done: string): Promise<Saved> {
-  const response = await callOffice(path, "POST", body);
+async function send(
+  path: string,
+  body: unknown,
+  done: string,
+  method: "POST" | "DELETE" = "POST",
+): Promise<Saved> {
+  const response = await callOffice(path, method, body);
   if (!response.ok) {
     const problem = String((await response.json().catch(() => ({}))).error ?? "that didn't save");
     return { problem: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.` };
@@ -169,4 +174,28 @@ export async function saveHours(_: Saved, form: FormData): Promise<Saved> {
 
 export async function saveFacts(_: Saved, form: FormData) {
   return send("/admin/facts", { facts: read(form, "facts") }, "Saved. Your receptionist knows this now");
+}
+
+// ---- Documents ----
+
+export async function uploadDocument(_: Saved, form: FormData) {
+  const body = new FormData();
+  body.set("title", read(form, "title"));
+  body.set("file", form.get("file") ?? "");
+  return send("/admin/documents", body, "Uploaded. We're checking it now");
+}
+
+export async function checkDocument(_: Saved, form: FormData) {
+  return send(`/admin/documents/${Number(form.get("id"))}/check`, undefined, "Checking again");
+}
+
+export async function approveDocument(_: Saved, form: FormData) {
+  return send(`/admin/documents/${Number(form.get("id"))}/approve`, undefined, "Approved");
+}
+
+export async function deleteDocument(_: Saved, form: FormData): Promise<Saved> {
+  const path = `/admin/documents/${Number(form.get("id"))}`;
+  const saved = await send(path, undefined, "Deleted", "DELETE");
+  if (saved.problem) return saved;
+  redirect("/team/documents");
 }

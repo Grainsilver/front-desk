@@ -1,4 +1,4 @@
-import type { Step } from "@/lib/office";
+import type { Document, Step } from "@/lib/office";
 
 // Turns what the server stores into words a clinic owner would use.
 
@@ -59,6 +59,12 @@ export function describeStep(step: Step): { title: string; detail: string; impor
       return { title: "Looked up services and prices", detail: problem, important: false };
     case "get_opening_hours":
       return { title: "Looked up opening hours", detail: problem, important: false };
+    case "search_documents":
+      return {
+        title: "Searched your documents",
+        detail: problem || sentence(text(input.question)),
+        important: false,
+      };
     case "check_availability": {
       const date = text(input.date);
       const asked = /^\d{4}-\d{2}-\d{2}$/.test(date) ? longDate(date) : date;
@@ -128,3 +134,12 @@ export function visitTime(time: string, timeZone: string) {
 }
 
 export const channelName = (channel: "chat" | "voice") => (channel === "voice" ? "Voice call" : "Website chat");
+
+// Says where a document stands. A check that failed is never described as a clean one.
+export function documentState({ status, ai_checked, flags }: Document) {
+  if (status === "checking") return "Checking…";
+  if (status === "approved") return "In use";
+  if (!ai_checked) return "Not fully checked";
+  if (flags === 0) return "No problems found";
+  return flags === 1 ? "1 thing to look at" : `${flags} things to look at`;
+}

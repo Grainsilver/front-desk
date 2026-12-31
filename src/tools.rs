@@ -6,6 +6,8 @@ use crate::agent_db;
 use crate::appointments;
 use crate::db;
 use crate::error::AppError;
+use crate::gemini::Gemini;
+use crate::library;
 use crate::schedule;
 
 const DAYS: [&str; 7] = [
@@ -15,6 +17,7 @@ const DAYS: [&str; 7] = [
 // Which conversation a tool is working for, and how far along it is.
 pub struct Call<'a> {
     pub pool: &'a PgPool,
+    pub gemini: &'a Gemini,
     pub conversation_id: &'a str,
     pub turn: i64,
 }
@@ -33,6 +36,18 @@ pub fn menu() -> Value {
             "name": "get_opening_hours",
             "description": "Get the opening and closing time for each day of the week.",
             "parameters": { "type": "object", "properties": {} }
+        },
+        {
+            "type": "function",
+            "name": "search_documents",
+            "description": "Search the clinic's own documents, for example its policies, aftercare or what to bring. Not for prices, services, opening hours or free times.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "What the caller wants to know, as a full question." }
+                },
+                "required": ["question"]
+            }
         },
         {
             "type": "function",
@@ -181,6 +196,10 @@ async fn try_run(call: &Call<'_>, name: &str, input: &Value) -> Result<Value, Ap
     match name {
         "list_services" => Ok(json!(db::list_services(pool).await?)),
         "get_opening_hours" => opening_hours(pool).await,
+        "search_documents" => {
+            let question: String = text(input, "question")?.trim().chars().take(500).collect();
+            library::search(pool, call.gemini, &question).await
+        }
         "check_availability" => {
             let service = text(input, "service")?;
             let date = text(input, "date")?

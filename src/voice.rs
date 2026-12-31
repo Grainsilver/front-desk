@@ -15,6 +15,7 @@ use tokio::{sync::Semaphore, time::Instant};
 
 use crate::chat::Agent;
 use crate::db;
+use crate::ears::{Ears, Heard};
 use crate::error::AppError;
 use crate::live::{Event, LiveSession, ToolRequest};
 use crate::tools;
@@ -90,17 +91,24 @@ struct Talk {
     // Goes up when the caller speaks after the receptionist has finished.
     turn: i64,
     waiting_for_caller: bool,
+    // We heard a voice ourselves since the receptionist finished.
+    voice_heard: bool,
 }
 
 impl Talk {
     fn caller_said(&mut self, words: &str) {
         self.caller.push_str(words);
-        // Words that arrive while the receptionist is still talking belong to what the
+        // Both are needed: a voice we heard, and words in it. Words that arrive while the receptionist is still talking belong to what the
         // caller said before, so they don't count as an answer.
-        if self.waiting_for_caller && words.chars().any(char::is_alphanumeric) {
+        if self.waiting_for_caller && self.voice_heard && words.chars().any(char::is_alphanumeric) {
             self.turn += 1;
             self.waiting_for_caller = false;
         }
+    }
+
+    fn receptionist_finished(&mut self, caller_is_speaking: bool) {
+        self.waiting_for_caller = true;
+        self.voice_heard = caller_is_speaking;
     }
 
     // A "yes" can be acted on before its words arrive. Everything else is ready at once.
@@ -115,7 +123,12 @@ async fn hold_call(phone: &Phone, browser: &mut WebSocket) -> Result<&'static st
 
     let briefing = phone
         .agent
-        .briefing(&tools::Call { pool, conversation_id: &conversation_id, turn: 0 })
+        .briefing(&tools::Call {
+            pool,
+            gemini: &phone.agent.gemini,
+            conversation_id: &conversation_id,
+            turn: 0,
+        })
         .await?;
     let instructions = format!("{briefing}{SPOKEN_RULES}");
 
@@ -126,10 +139,22 @@ async fn hold_call(phone: &Phone, browser: &mut WebSocket) -> Result<&'static st
         .map_err(|_| AppError::Busy("the voice service took too long".to_string()))??;
 
     tell(browser, json!({ "type": "ready" })).await?;
-    gemini.send_text(GREET).await?;
+    gemini.send_note(GREET).await?;
 
     let mut talk = Talk::default();
-    let ended = converse(phone, browser, &mut gemini, &conversation_id, &mut talk).await;
+    let mut ears = Ears::default();
+    let ended =
+        converse(phone, browser, &mut gemini, &conversation_id, &mut talk, &mut ears).await;
+
+    // No words are logged, only enough to tell a quiet microphone from a deaf receptionist.
+    tracing::info!(
+        "voice call over: listened for {:.0?}, heard the caller speak {} times, understood {} \
+         answers, loudest sound {:.3}",
+        ears.listened_for(),
+        ears.times_spoken,
+        talk.turn,
+        ears.loudest
+    );
 
     // However the call ended, keep the last words.
     save(phone, &conversation_id, &mut talk).await;
@@ -142,11 +167,14 @@ async fn converse(
     gemini: &mut LiveSession,
     conversation_id: &str,
     talk: &mut Talk,
+    ears: &mut Ears,
 ) -> Result<&'static str, AppError> {
     let pool = &phone.agent.pool;
     let hang_up_at = Instant::now() + LONGEST_CALL;
     let mut tools_waiting: VecDeque<ToolRequest> = VecDeque::new();
     let mut words_due = Instant::now();
+    // When the sound we have sent so far will finish playing.
+    let mut talking_until = Instant::now();
 
     loop {
         // Use every tool that is ready, in the order Gemini asked.
@@ -154,7 +182,12 @@ async fn converse(
             if !talk.is_ready_for(tool) && Instant::now() < words_due {
                 break;
             }
-            let call = tools::Call { pool, conversation_id, turn: talk.turn };
+            let call = tools::Call {
+                pool,
+                gemini: &phone.agent.gemini,
+                conversation_id,
+                turn: talk.turn,
+            };
             let result = tools::run(&call, &tool.name, &tool.input).await;
             gemini.send_result(tool, result).await?;
             tools_waiting.pop_front();
@@ -162,7 +195,24 @@ async fn converse(
 
         tokio::select! {
             heard = browser.recv() => match heard {
-                Some(Ok(Message::Binary(sound))) => gemini.send_audio(&sound).await?,
+                Some(Ok(Message::Binary(sound))) => {
+                    match ears.listen(&sound, Instant::now() < talking_until) {
+                        Heard::Nothing => {}
+                        Heard::Started(sound) => {
+                            // The browser stops playing when it hears this, too.
+                            talking_until = Instant::now();
+                            talk.voice_heard = true;
+                            gemini.caller_starts().await?;
+                            gemini.send_audio(&sound).await?;
+                            tell(browser, json!({ "type": "hearing" })).await?;
+                        }
+                        Heard::Speech => gemini.send_audio(&sound).await?,
+                        Heard::Stopped => {
+                            gemini.caller_stops().await?;
+                            tell(browser, json!({ "type": "thinking" })).await?;
+                        }
+                    }
+                }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return Ok("hung up"),
                 Some(Ok(_)) => {}
             },
@@ -170,6 +220,9 @@ async fn converse(
                 for event in events? {
                     match event {
                         Event::Audio(sound) => {
+                            // 24,000 samples a second, two bytes each.
+                            let length = Duration::from_millis(sound.len() as u64 / 48);
+                            talking_until = talking_until.max(Instant::now()) + length;
                             // If this fails, the next look at the browser ends the call.
                             let _ = browser.send(Message::Binary(sound.into())).await;
                         }
@@ -182,12 +235,13 @@ async fn converse(
                             tell(browser, json!({ "type": "receptionist", "text": words })).await?;
                         }
                         Event::Interrupted => {
-                            talk.waiting_for_caller = true;
+                            talking_until = Instant::now();
+                            talk.receptionist_finished(ears.is_speaking());
                             save(phone, conversation_id, talk).await;
                             tell(browser, json!({ "type": "interrupted" })).await?;
                         }
                         Event::TurnOver => {
-                            talk.waiting_for_caller = true;
+                            talk.receptionist_finished(ears.is_speaking());
                             save(phone, conversation_id, talk).await;
                             tell(browser, json!({ "type": "turn" })).await?;
                         }
@@ -245,7 +299,12 @@ mod tests {
         talk.caller_said(" at ten please");
         assert_eq!(talk.turn, 0);
 
-        talk.waiting_for_caller = true;
+        // Words we never heard anyone say.
+        talk.receptionist_finished(false);
+        talk.caller_said("yes");
+        assert_eq!(talk.turn, 0);
+
+        talk.voice_heard = true;
         talk.caller_said(" ... ");
         assert_eq!(talk.turn, 0);
 

@@ -39,15 +39,21 @@ function Mouth() {
 }
 
 export default function CallView() {
-  const { stage, captions, ending, muted, start, hangUp, toggleMute, leave } = useCall();
+  const {
+    stage, captions, ending, muted, activity, silence, chooseMicrophone, start, hangUp, toggleMute, leave,
+  } = useCall();
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [captions]);
 
-  const status =
-    stage === "connecting" ? "Connecting…" : stage === "ended" ? ending : muted ? "You're muted" : "Just talk. We're listening.";
+  const live = muted
+    ? "You're muted"
+    : silence
+      ? "We can't hear your microphone."
+      : { listening: "Just talk. We're listening.", hearing: "We can hear you…", thinking: "One moment…" }[activity];
+  const status = stage === "connecting" ? "Connecting…" : stage === "ended" ? ending : live;
 
   return (
     <>
@@ -55,6 +61,21 @@ export default function CallView() {
       <p role="status" className={`pt-4 text-lg font-semibold ${stage === "ended" ? "" : "text-center"}`}>
         {status}
       </p>
+
+      {stage === "live" && silence && !muted && (
+        <label className="mt-3 block text-sm font-semibold">
+          Try another microphone, or check that yours isn&apos;t switched off
+          <select
+            value={silence.current}
+            onChange={(event) => chooseMicrophone(event.target.value)}
+            className="mt-1.5 block w-full rounded-xl bg-blush px-3 py-2.5 text-base font-normal"
+          >
+            {silence.microphones.map(({ id, name }) => (
+              <option key={id} value={id}>{name}</option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div ref={list} className="mt-2 flex-1 space-y-2 overflow-y-auto pb-3">
         {captions.map((caption, index) => (

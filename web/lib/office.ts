@@ -127,6 +127,36 @@ export type Lead = {
   created_at: string;
 };
 
+export type Document = {
+  id: number;
+  title: string;
+  status: "checking" | "ready" | "approved";
+  ai_checked: boolean;
+  page_count: number;
+  flags: number;
+  serious_flags: number;
+  approved_by: string | null;
+  created_at: string;
+  approved_at: string | null;
+};
+
+export type Flag = {
+  severity: "high" | "medium" | "low";
+  category: string;
+  page: number;
+  quote: string;
+  problem: string;
+  suggestion: string;
+  found_by_ai: boolean;
+};
+
+export type DocumentView = {
+  timezone: string;
+  document: Document;
+  pages: string[];
+  flags: Flag[];
+};
+
 export type Overview = {
   days: number;
   chats: number;
@@ -139,16 +169,26 @@ export type Overview = {
 };
 
 // Asks the Rust server for something, as the person who is logged in.
-export async function callOffice(path: string, method: "GET" | "POST" = "GET", body?: unknown) {
+export async function callOffice(
+  path: string,
+  method: "GET" | "POST" | "DELETE" = "GET",
+  body?: unknown,
+) {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) redirect("/team/login");
 
+  // A file goes as it is. Everything else goes as JSON.
+  const isFile = body instanceof FormData;
   const response = await fetch(`${BACKEND_URL}${path}`, {
     method,
     cache: "no-store",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(!isFile && { "Content-Type": "application/json" }),
+    },
+    body: isFile ? body : body === undefined ? undefined : JSON.stringify(body),
+    // Reading or learning a long document takes a while.
+    signal: AbortSignal.timeout(path.startsWith("/admin/documents") ? 90_000 : 15_000),
   });
 
   if (response.status === 401) redirect("/team/login");

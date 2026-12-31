@@ -1,8 +1,16 @@
 const VOICE_URL = process.env.NEXT_PUBLIC_VOICE_URL ?? "ws://127.0.0.1:8080/voice";
 const SPEAKER_RATE = 24_000;
 
+// No microphone in a real room is this quiet for this long.
+const SILENCE = 40; // out of 32,768
+const SILENT_PIECES = 125; // 5 seconds
+
+export type MicrophoneChoice = { id: string; name: string };
+
 export type LineEvent =
-  | { type: "ready" | "interrupted" | "turn" }
+  | { type: "ready" | "interrupted" | "turn" | "hearing" | "thinking" }
+  | { type: "silent"; microphones: MicrophoneChoice[]; current: string }
+  | { type: "sound" }
   | { type: "caller" | "receptionist"; text: string }
   | { type: "ended"; reason: string };
 
@@ -20,6 +28,11 @@ export class PhoneLine {
 
   private socket?: WebSocket;
   private microphone?: MediaStream;
+  // Kept here on purpose: Firefox has been known to drop a microphone nobody holds on to.
+  private source?: MediaStreamAudioSourceNode;
+  private worklet?: AudioWorkletNode;
+  private silentPieces = 0;
+  private warned = false;
   private ears?: AudioContext;
   private speaker?: AudioContext;
   private playing = new Set<{ source: AudioBufferSourceNode; from: number; level: number }>();
@@ -33,9 +46,7 @@ export class PhoneLine {
     this.speaker = new AudioContext({ sampleRate: SPEAKER_RATE });
     this.ears = new AudioContext();
 
-    this.microphone = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
+    this.microphone = await this.askForMicrophone();
     // They may have hung up while the browser was still asking about the microphone.
     if (this.closed) return this.close();
     await this.ears.audioWorklet.addModule("/microphone.js");
@@ -46,12 +57,16 @@ export class PhoneLine {
     socket.binaryType = "arraybuffer";
     this.socket = socket;
 
+    // It makes no sound of its own, but some browsers only run what leads to the speakers.
     const worklet = new AudioWorkletNode(this.ears, "microphone", {
-      numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit",
+      channelCount: 1, channelCountMode: "explicit",
     });
+    worklet.connect(this.ears.destination);
+    this.worklet = worklet;
     worklet.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
       // Silence is still sent while muted, so the receptionist knows we're there.
       const samples = new Int16Array(data);
+      this.checkForSilence(samples);
       if (this.muted) samples.fill(0);
       this.callerLevel = loudness(samples);
       if (socket.readyState === WebSocket.OPEN) socket.send(samples.buffer);
@@ -60,11 +75,20 @@ export class PhoneLine {
     socket.onmessage = ({ data }) => {
       if (data instanceof ArrayBuffer) return this.play(new Int16Array(data));
       const event: LineEvent = JSON.parse(data);
-      if (event.type === "ready") this.ears!.createMediaStreamSource(this.microphone!).connect(worklet);
-      if (event.type === "interrupted") this.stopTalking();
+      if (event.type === "ready") this.connectMicrophone();
+      if (event.type === "interrupted" || event.type === "hearing") this.stopTalking();
       this.report(event);
     };
     socket.onclose = () => this.report({ type: "ended", reason: "problem" });
+  }
+
+  async useMicrophone(id: string) {
+    const next = await this.askForMicrophone(id);
+    if (this.closed) return next.getTracks().forEach((track) => track.stop());
+    this.microphone?.getTracks().forEach((track) => track.stop());
+    this.microphone = next;
+    this.silentPieces = 0;
+    this.connectMicrophone();
   }
 
   get receptionistLevel() {
@@ -79,9 +103,50 @@ export class PhoneLine {
     this.closed = true;
     this.stopTalking();
     this.microphone?.getTracks().forEach((track) => track.stop());
+    this.source?.disconnect();
+    this.worklet?.disconnect();
     this.socket?.close();
     if (this.ears?.state !== "closed") this.ears?.close();
     if (this.speaker?.state !== "closed") this.speaker?.close();
+  }
+
+  private askForMicrophone(id?: string) {
+    return navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: id ? { exact: id } : undefined,
+        echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+      },
+    });
+  }
+
+  private connectMicrophone() {
+    this.source?.disconnect();
+    this.source = this.ears!.createMediaStreamSource(this.microphone!);
+    this.source.connect(this.worklet!);
+  }
+
+  // Says so when nothing at all is coming from the microphone, and when it starts again.
+  private checkForSilence(samples: Int16Array) {
+    const isSilent = !this.muted && samples.every((sample) => Math.abs(sample) < SILENCE);
+    this.silentPieces = isSilent ? this.silentPieces + 1 : 0;
+
+    if (this.warned && !isSilent) {
+      this.warned = false;
+      this.report({ type: "sound" });
+    }
+    if (!this.warned && this.silentPieces >= SILENT_PIECES) {
+      this.warned = true;
+      this.listMicrophones();
+    }
+  }
+
+  private async listMicrophones() {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const microphones = devices
+      .filter(({ kind }) => kind === "audioinput")
+      .map(({ deviceId, label }, index) => ({ id: deviceId, name: label || `Microphone ${index + 1}` }));
+    const current = this.microphone?.getAudioTracks()[0]?.getSettings().deviceId ?? "";
+    this.report({ type: "silent", microphones, current });
   }
 
   private report(event: LineEvent) {

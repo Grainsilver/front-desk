@@ -49,6 +49,8 @@ impl LiveSession {
                     "model": format!("models/{model}"),
                     "generationConfig": { "responseModalities": ["AUDIO"] },
                     "systemInstruction": { "parts": [{ "text": instructions }] },
+                    // We decide when the caller starts and stops speaking. See ears.rs.
+                    "realtimeInputConfig": { "automaticActivityDetection": { "disabled": true } },
                     "tools": [{ "functionDeclarations": declare_tools(menu) }],
                     "inputAudioTranscription": {},
                     "outputAudioTranscription": {}
@@ -69,8 +71,18 @@ impl LiveSession {
         self.send(json!({ "realtimeInput": { "audio": audio } })).await
     }
 
-    pub async fn send_text(&mut self, text: &str) -> Result<(), AppError> {
-        self.send(json!({ "realtimeInput": { "text": text } })).await
+    pub async fn caller_starts(&mut self) -> Result<(), AppError> {
+        self.send(json!({ "realtimeInput": { "activityStart": {} } })).await
+    }
+
+    pub async fn caller_stops(&mut self) -> Result<(), AppError> {
+        self.send(json!({ "realtimeInput": { "activityEnd": {} } })).await
+    }
+
+    // A note to the receptionist that asks for a reply, such as "say hello".
+    pub async fn send_note(&mut self, text: &str) -> Result<(), AppError> {
+        let turn = json!({ "role": "user", "parts": [{ "text": text }] });
+        self.send(json!({ "clientContent": { "turns": [turn], "turnComplete": true } })).await
     }
 
     pub async fn send_result(&mut self, tool: &ToolRequest, result: Value) -> Result<(), AppError> {

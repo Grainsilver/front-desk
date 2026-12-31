@@ -1,9 +1,11 @@
 "use client";
 
 import { createContext, ReactNode, RefObject, useContext, useEffect, useRef, useState } from "react";
-import { LineEvent, PhoneLine } from "@/lib/phone-line";
+import { LineEvent, MicrophoneChoice, PhoneLine } from "@/lib/phone-line";
 
 export type Caption = { from: "caller" | "receptionist"; text: string };
+type Activity = "listening" | "hearing" | "thinking";
+type Silence = { microphones: MicrophoneChoice[]; current: string } | null;
 type Stage = "idle" | "connecting" | "live" | "ended";
 
 type CallState = {
@@ -11,6 +13,9 @@ type CallState = {
   captions: Caption[];
   ending: string;
   muted: boolean;
+  activity: Activity;
+  silence: Silence;
+  chooseMicrophone: (id: string) => void;
   line: RefObject<PhoneLine | null>;
   start: () => void;
   hangUp: () => void;
@@ -47,6 +52,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [captions, setCaptions] = useState<Caption[]>([]);
   const [ending, setEnding] = useState("");
   const [muted, setMuted] = useState(false);
+  const [activity, setActivity] = useState<Activity>("listening");
+  const [silence, setSilence] = useState<Silence>(null);
   const line = useRef<PhoneLine | null>(null);
 
   // Leaving the page hangs up.
@@ -54,6 +61,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   function hear(event: LineEvent) {
     if (event.type === "ready") setStage("live");
+    if (event.type === "hearing" || event.type === "thinking") setActivity(event.type);
+    if (event.type === "receptionist" || event.type === "turn") setActivity("listening");
+    if (event.type === "silent") setSilence(event);
+    if (event.type === "sound") setSilence(null);
     if (event.type === "ended") {
       setEnding(ENDINGS[event.reason] ?? "The call has ended.");
       setStage("ended");
@@ -75,6 +86,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setCaptions([]);
     setEnding("");
     setMuted(false);
+    setActivity("listening");
+    setSilence(null);
     setStage("connecting");
 
     const next = new PhoneLine(hear);
@@ -95,6 +108,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setStage("ended");
   }
 
+  async function chooseMicrophone(id: string) {
+    setSilence((current) => current && { ...current, current: id });
+    try {
+      await line.current?.useMicrophone(id);
+    } catch (error) {
+      line.current?.close();
+      setEnding(explain(error));
+      setStage("ended");
+    }
+  }
+
   function toggleMute() {
     if (!line.current) return;
     line.current.muted = !muted;
@@ -104,7 +128,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   return (
     <CallContext
       value={{
-        stage, captions, ending, muted, line, start, hangUp, toggleMute,
+        stage, captions, ending, muted, activity, silence, chooseMicrophone, line, start, hangUp, toggleMute,
         leave: () => setStage("idle"),
       }}
     >

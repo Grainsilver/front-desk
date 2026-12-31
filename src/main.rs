@@ -4,15 +4,20 @@ mod agent_db;
 mod appointments;
 mod catalog;
 mod chat;
+mod checks;
 mod config;
 mod db;
 mod diary;
+mod documents;
+mod ears;
 mod error;
 mod gemini;
 mod leads;
+mod library;
 mod live;
 mod models;
 mod office;
+mod reader;
 mod routes;
 mod schedule;
 mod settings;
@@ -39,6 +44,8 @@ async fn main() {
         return;
     }
 
+    documents::tidy_up(&pool).await.expect("could not tidy up the documents");
+
     let agent = chat::Agent {
         pool: pool.clone(),
         gemini: gemini::Gemini::new(
@@ -57,6 +64,7 @@ async fn main() {
 
     let app = routes::router(pool.clone())
         .merge(voice::router(phone))
+        .merge(documents::router(agent.clone()))
         .merge(chat::router(agent))
         .merge(staff::router(pool.clone()))
         .merge(office::router(pool.clone()))
