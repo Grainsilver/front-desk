@@ -5,7 +5,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         State,
     },
-    http::{header, HeaderMap},
+    http::{HeaderMap, HeaderValue},
     response::Response,
     routing::get,
     Router,
@@ -22,7 +22,7 @@ use crate::tools;
 
 // These two limits keep a stranger from running up the bill.
 const CALLS_AT_ONCE: usize = 3;
-const LONGEST_CALL: Duration = Duration::from_secs(5 * 60);
+const LONGEST_CALL: Duration = Duration::from_secs(4 * 60);
 
 // How long to wait for the words of a "yes" that we can hear but can't read yet.
 const WAIT_FOR_WORDS: Duration = Duration::from_secs(2);
@@ -58,12 +58,24 @@ async fn answer(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, AppError> {
-    // Only our own website may start a call from someone's browser.
-    let origin = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok());
-    if origin != Some(phone.web_origin.as_str()) {
+    if !is_our_website(&headers, &phone.web_origin) {
         return Err(AppError::Forbidden("calls must come from our website".to_string()));
     }
+    phone.agent.limits.call(&headers).await?;
     Ok(upgrade.max_message_size(64 * 1024).on_upgrade(|browser| take_call(phone, browser)))
+}
+
+// Only our own website may start a call from someone's browser. Online, the website and this
+// server share one address. On your computer they don't, so that address is a setting.
+fn is_our_website(headers: &HeaderMap, web_origin: &str) -> bool {
+    let read = |name| headers.get(name).and_then(|value: &HeaderValue| value.to_str().ok());
+    let Some(origin) = read("origin") else { return false };
+    let same_address = ["x-forwarded-host", "host"]
+        .into_iter()
+        .filter_map(read)
+        .any(|host| origin.strip_prefix("https://") == Some(host));
+
+    origin == web_origin || same_address
 }
 
 async fn take_call(phone: Phone, mut browser: WebSocket) {
@@ -98,8 +110,8 @@ struct Talk {
 impl Talk {
     fn caller_said(&mut self, words: &str) {
         self.caller.push_str(words);
-        // Both are needed: a voice we heard, and words in it. Words that arrive while the receptionist is still talking belong to what the
-        // caller said before, so they don't count as an answer.
+        // Both are needed: a voice we heard, and words in it. Words that arrive while the
+        // receptionist is still talking belong to what the caller said before.
         if self.waiting_for_caller && self.voice_heard && words.chars().any(char::is_alphanumeric) {
             self.turn += 1;
             self.waiting_for_caller = false;
@@ -290,6 +302,22 @@ async fn tell(browser: &mut WebSocket, event: Value) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_our_website_can_call() {
+        let ours = "http://localhost:3000";
+        let headers = |origin: &str, host: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("origin", origin.parse().unwrap());
+            headers.insert("host", host.parse().unwrap());
+            headers
+        };
+        assert!(is_our_website(&headers(ours, "127.0.0.1:8080"), ours));
+        assert!(is_our_website(&headers("https://bsd.example", "bsd.example"), ours));
+        assert!(!is_our_website(&headers("https://other.example", "bsd.example"), ours));
+        assert!(!is_our_website(&headers("https://bsd.example.other.example", "bsd.example"), ours));
+        assert!(!is_our_website(&HeaderMap::new(), ours));
+    }
 
     #[test]
     fn only_words_after_the_read_back_count_as_an_answer() {

@@ -3,7 +3,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { BACKEND_URL, callOffice, SESSION_COOKIE } from "@/lib/office";
+import { after } from "next/server";
+import { BACKEND_URL } from "@/lib/backend";
+import { callOffice, SESSION_COOKIE } from "@/lib/office";
 
 export type LoginState = { problem: string; email: string };
 
@@ -208,15 +210,36 @@ export async function deleteJob(_: Saved, form: FormData) {
 
 // ---- Documents ----
 
-export async function uploadDocument(_: Saved, form: FormData) {
+// The check takes a minute or two, so it runs after this page has already answered.
+function runCheck(id: number) {
+  after(async () => {
+    await callOffice(`/admin/documents/${id}/run-check`, "POST", undefined, 280_000).catch((error) =>
+      console.error("A document check stopped:", error),
+    );
+  });
+}
+
+export async function uploadDocument(_: Saved, form: FormData): Promise<Saved> {
   const body = new FormData();
   body.set("title", read(form, "title"));
   body.set("file", form.get("file") ?? "");
-  return send("/admin/documents", body, "Uploaded. We're checking it now");
+
+  const response = await callOffice("/admin/documents", "POST", body);
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const problem = String(answer.error ?? "that didn't upload");
+    return { problem: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.` };
+  }
+  runCheck(Number(answer.id));
+  revalidatePath("/team", "layout");
+  return { done: "Uploaded. We're checking it now" };
 }
 
 export async function checkDocument(_: Saved, form: FormData) {
-  return send(`/admin/documents/${Number(form.get("id"))}/check`, undefined, "Checking again");
+  const id = Number(form.get("id"));
+  const saved = await send(`/admin/documents/${id}/check`, undefined, "Checking again");
+  if (!saved.problem) runCheck(id);
+  return saved;
 }
 
 export async function approveDocument(_: Saved, form: FormData) {

@@ -1,8 +1,8 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { BACKEND_URL } from "@/lib/backend";
 
-export const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8080";
 export const SESSION_COOKIE = "staff_session";
 
 export type Visit = {
@@ -192,6 +192,8 @@ export async function callOffice(
   path: string,
   method: "GET" | "POST" | "DELETE" = "GET",
   body?: unknown,
+  // Reading or learning a long document takes a while.
+  patience = path.startsWith("/admin/documents") ? 90_000 : 15_000,
 ) {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) redirect("/team/login");
@@ -206,8 +208,7 @@ export async function callOffice(
       ...(!isFile && { "Content-Type": "application/json" }),
     },
     body: isFile ? body : body === undefined ? undefined : JSON.stringify(body),
-    // Reading or learning a long document takes a while.
-    signal: AbortSignal.timeout(path.startsWith("/admin/documents") ? 90_000 : 15_000),
+    signal: AbortSignal.timeout(patience),
   });
 
   if (response.status === 401) redirect("/team/login");

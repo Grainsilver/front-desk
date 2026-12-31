@@ -11,7 +11,7 @@ import {
 import SavedNote from "@/components/team/saved-note";
 import type { Document } from "@/lib/office";
 
-const LARGEST_FILE = 10 * 1024 * 1024;
+const LARGEST_FILE = 4 * 1024 * 1024;
 const field = "mt-1 block w-full rounded-xl bg-white px-3 py-2 text-base font-normal";
 const main = "rounded-full bg-berry px-5 py-2 font-semibold text-white disabled:opacity-60";
 const quiet = "underline underline-offset-4 disabled:opacity-60";
@@ -50,12 +50,12 @@ export function UploadDocument() {
         <input name="file" type="file" required accept="application/pdf,.pdf" className={field} />
       </label>
       <p className="text-sm">
-        Up to 10 MB and 60 pages. Google&apos;s AI reads it, so leave out anything about a patient.
+        Up to 4 MB and 60 pages. Google&apos;s AI reads it, so leave out anything about a patient.
       </p>
       <button disabled={uploading} className={`${main} justify-self-start`}>
         {uploading ? "Reading it…" : "Upload"}
       </button>
-      <SavedNote state={tooLarge ? { problem: "Use a PDF under 10 MB." } : state} />
+      <SavedNote state={tooLarge ? { problem: "Use a PDF under 4 MB." } : state} />
     </form>
   );
 }

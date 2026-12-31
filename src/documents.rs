@@ -21,14 +21,15 @@ use crate::reader;
 use crate::staff::{self, StaffMember};
 use crate::tools;
 
-const LARGEST_FILE: usize = 10 * 1024 * 1024;
+const LARGEST_FILE: usize = 4 * 1024 * 1024;
 const PIECE_LENGTH: usize = 8_000;
 
 pub fn router(agent: Agent) -> Router {
     Router::new()
         .route("/admin/documents", get(list).post(upload))
         .route("/admin/documents/{id}", get(show).delete(remove))
-        .route("/admin/documents/{id}/check", post(check_again))
+        .route("/admin/documents/{id}/check", post(start_over))
+        .route("/admin/documents/{id}/run-check", post(run_check))
         .route("/admin/documents/{id}/approve", post(approve))
         .route_layer(middleware::from_fn(staff::require_admin))
         .route_layer(middleware::from_fn_with_state(agent.pool.clone(), staff::require_staff))
@@ -36,11 +37,17 @@ pub fn router(agent: Agent) -> Router {
         .with_state(agent)
 }
 
-// If the server stopped in the middle of a check, that check never finished.
-pub async fn tidy_up(pool: &PgPool) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE documents SET status = 'ready' WHERE status = 'checking'")
-        .execute(pool)
-        .await?;
+// A check has this long. If the server stops in the middle, the document stays "checking",
+// so any that are older than that are marked as not fully checked.
+const LONGEST_CHECK: Duration = Duration::from_secs(4 * 60);
+
+async fn tidy_up(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE documents SET status = 'ready'
+         WHERE status = 'checking' AND check_started_at < now() - interval '5 minutes'",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -85,6 +92,7 @@ struct DocumentView {
 }
 
 async fn list(State(agent): State<Agent>) -> Result<Json<DocumentList>, AppError> {
+    tidy_up(&agent.pool).await?;
     let documents =
         sqlx::query_as(DOCUMENT_ROWS).bind(None::<i64>).fetch_all(&agent.pool).await?;
     Ok(Json(DocumentList { timezone: db::timezone(&agent.pool).await?, documents }))
@@ -94,6 +102,7 @@ async fn show(
     State(agent): State<Agent>,
     Path(id): Path<i64>,
 ) -> Result<Json<DocumentView>, AppError> {
+    tidy_up(&agent.pool).await?;
     let document = sqlx::query_as(DOCUMENT_ROWS)
         .bind(id)
         .fetch_optional(&agent.pool)
@@ -136,7 +145,7 @@ async fn upload(
     Extension(staff): Extension<StaffMember>,
     mut form: Multipart,
 ) -> Result<(StatusCode, Json<Uploaded>), AppError> {
-    let bad = |_| AppError::BadRequest("the file didn't arrive. Use a PDF under 10 MB".to_string());
+    let bad = |_| AppError::BadRequest("the file didn't arrive. Use a PDF under 4 MB".to_string());
     let (mut title, mut file) = (String::new(), None);
 
     while let Some(field) = form.next_field().await.map_err(bad)? {
@@ -151,7 +160,7 @@ async fn upload(
         .filter(|file| !file.is_empty())
         .ok_or_else(|| AppError::BadRequest("choose a PDF first".to_string()))?;
     if file.len() > LARGEST_FILE {
-        return Err(AppError::BadRequest("use a PDF under 10 MB".to_string()));
+        return Err(AppError::BadRequest("use a PDF under 4 MB".to_string()));
     }
     if title.is_empty() || title.chars().count() > 120 {
         return Err(AppError::BadRequest("give it a name of 1 to 120 characters".to_string()));
@@ -173,43 +182,59 @@ async fn upload(
     .fetch_one(&agent.pool)
     .await?;
 
-    start_check(agent, id);
     Ok((StatusCode::CREATED, Json(Uploaded { id })))
 }
 
 // ---- Checking ----
 
-async fn check_again(
+// Marks the document as being checked. The website then asks for the check itself.
+async fn start_over(
     State(agent): State<Agent>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    let changed = sqlx::query("UPDATE documents SET status = 'checking' WHERE id = $1 AND status = 'ready'")
-        .bind(id)
-        .execute(&agent.pool)
-        .await?;
+    let changed = sqlx::query(
+        "UPDATE documents SET status = 'checking', ai_checked = false, check_started_at = now()
+         WHERE id = $1 AND status = 'ready'",
+    )
+    .bind(id)
+    .execute(&agent.pool)
+    .await?;
     if changed.rows_affected() == 0 {
         return Err(AppError::Conflict("this document can't be checked right now".to_string()));
     }
-    start_check(agent, id);
-    Ok(StatusCode::ACCEPTED)
+    Ok(StatusCode::NO_CONTENT)
 }
 
-// Runs on its own, so nobody has to wait with the page open.
-fn start_check(agent: Agent, id: i64) {
-    tokio::spawn(async move {
-        if let Err(error) = check(&agent, id).await {
-            let (_, message) = error.explain();
-            tracing::error!("a document check stopped: {message}");
-            // Leaves ai_checked as false, so the screen says it wasn't checked.
-            let saved = sqlx::query("UPDATE documents SET status = 'ready' WHERE id = $1 AND status = 'checking'")
-                .bind(id)
-                .execute(&agent.pool)
-                .await;
-            if let Err(error) = saved {
-                tracing::error!("could not finish a document check: {error}");
-            }
-        }
-    });
+// Answers only when the check is over, because a server online may be paused once it has
+// answered. Nobody has to wait: the website asks for this after showing the page.
+async fn run_check(
+    State(agent): State<Agent>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, AppError> {
+    let waiting: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1 AND status = 'checking')",
+    )
+    .bind(id)
+    .fetch_one(&agent.pool)
+    .await?;
+    if !waiting {
+        return Err(AppError::Conflict("this document isn't waiting for a check".to_string()));
+    }
+
+    let result = match tokio::time::timeout(LONGEST_CHECK, check(&agent, id)).await {
+        Ok(result) => result,
+        Err(_) => Err(AppError::Busy("the check took too long".to_string())),
+    };
+    if let Err(error) = result {
+        let (_, message) = error.explain();
+        tracing::error!("a document check stopped: {message}");
+        // Leaves ai_checked as false, so the screen says it wasn't checked.
+        sqlx::query("UPDATE documents SET status = 'ready' WHERE id = $1 AND status = 'checking'")
+            .bind(id)
+            .execute(&agent.pool)
+            .await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn check(agent: &Agent, id: i64) -> Result<(), AppError> {

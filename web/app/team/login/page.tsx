@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import LoginForm from "@/components/team/login-form";
-import { BACKEND_URL, Me, SESSION_COOKIE } from "@/lib/office";
+import { BACKEND_URL } from "@/lib/backend";
+import { Me, SESSION_COOKIE } from "@/lib/office";
 
 export const metadata: Metadata = { title: "Log in to BSD" };
 

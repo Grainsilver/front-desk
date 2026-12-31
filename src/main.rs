@@ -14,6 +14,7 @@ mod error;
 mod gemini;
 mod leads;
 mod library;
+mod limits;
 mod live;
 mod models;
 mod office;
@@ -45,7 +46,8 @@ async fn main() {
         return;
     }
 
-    documents::tidy_up(&pool).await.expect("could not tidy up the documents");
+    let is_online = config.host != "127.0.0.1";
+    let limits = limits::Limits::new(pool.clone(), config.gemini_api_key.clone(), is_online);
 
     let agent = chat::Agent {
         pool: pool.clone(),
@@ -54,6 +56,7 @@ async fn main() {
             vec![config.gemini_model, config.gemini_backup_model],
         ),
         business_name: config.business_name,
+        limits,
     };
 
     let phone = voice::Phone::new(
@@ -75,10 +78,32 @@ async fn main() {
         .merge(settings::router(pool.clone()))
         .merge(admin::router(pool));
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
+    let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port))
         .await
         .expect("that port is already in use");
 
-    tracing::info!("listening on http://127.0.0.1:{}", config.port);
-    axum::serve(listener, app).await.expect("server stopped");
+    tracing::info!("listening on http://{}:{}", config.host, config.port);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(asked_to_stop())
+        .await
+        .expect("server stopped");
+}
+
+// Finishes the requests it is working on before it stops.
+async fn asked_to_stop() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut stop = signal(SignalKind::terminate()).expect("could not listen for a stop signal");
+        tokio::select! {
+            _ = ctrl_c => {}
+            _ = stop.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    ctrl_c.await;
 }

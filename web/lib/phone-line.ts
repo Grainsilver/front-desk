@@ -1,4 +1,8 @@
-const VOICE_URL = process.env.NEXT_PUBLIC_VOICE_URL ?? "ws://127.0.0.1:8080/voice";
+// Online, calls go to this website's own address. On your computer, straight to the Rust server.
+const voiceUrl = () =>
+  location.hostname === "localhost" || location.hostname === "127.0.0.1"
+    ? "ws://127.0.0.1:8080/voice"
+    : `wss://${location.host}/voice`;
 const SPEAKER_RATE = 24_000;
 
 // No microphone in a real room is this quiet for this long.
@@ -53,7 +57,7 @@ export class PhoneLine {
     await Promise.all([this.ears.resume(), this.speaker.resume()]);
     if (this.closed) return this.close();
 
-    const socket = new WebSocket(VOICE_URL);
+    const socket = new WebSocket(voiceUrl());
     socket.binaryType = "arraybuffer";
     this.socket = socket;
 

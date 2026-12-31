@@ -1,4 +1,4 @@
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8080";
+import { BACKEND_URL } from "@/lib/backend";
 
 export type Service = { id: number; name: string; price_usd: number; duration_minutes: number };
 export type Day = { day: string; opens?: string; closes?: string; closed?: boolean };

@@ -1,6 +1,8 @@
 use std::env;
 
 pub struct Config {
+    // 127.0.0.1 means only this computer can reach the server.
+    pub host: String,
     pub port: u16,
     pub business_name: String,
     pub database_url: String,
@@ -16,6 +18,7 @@ impl Config {
         dotenvy::dotenv().ok();
 
         Config {
+            host: setting_or("HOST", "127.0.0.1"),
             port: setting("PORT").parse().expect("PORT must be a number"),
             business_name: setting("BUSINESS_NAME"),
             database_url: setting("DATABASE_URL"),
@@ -29,7 +32,7 @@ impl Config {
 }
 
 fn setting(name: &str) -> String {
-    env::var(name).unwrap_or_else(|_| panic!("{name} is missing from .env"))
+    env::var(name).unwrap_or_else(|_| panic!("{name} is missing from the settings"))
 }
 
 fn setting_or(name: &str, usual: &str) -> String {

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use axum::{extract::State, routing::post, Json, Router};
+use axum::{extract::State, http::HeaderMap, routing::post, Json, Router};
 use chrono::{DateTime, Days, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,7 @@ use crate::agent_db;
 use crate::db;
 use crate::error::AppError;
 use crate::gemini::{self, Gemini};
+use crate::limits::Limits;
 use crate::schedule;
 use crate::tools;
 
@@ -23,6 +24,7 @@ pub struct Agent {
     pub pool: PgPool,
     pub gemini: Gemini,
     pub business_name: String,
+    pub limits: Limits,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +45,7 @@ pub fn router(agent: Agent) -> Router {
 
 async fn chat(
     State(agent): State<Agent>,
+    headers: HeaderMap,
     Json(request): Json<ChatRequest>,
 ) -> Result<Json<ChatReply>, AppError> {
     let message = request.message.trim();
@@ -52,6 +55,8 @@ async fn chat(
             "the message must be between 1 and 1000 characters".to_string(),
         ));
     }
+
+    agent.limits.chat(&headers).await?;
 
     let conversation_id = match request.conversation_id {
         None => db::start_conversation(&agent.pool).await?,

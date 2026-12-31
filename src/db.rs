@@ -8,6 +8,8 @@ use crate::models::{Appointment, Service};
 pub async fn connect(database_url: &str) -> PgPool {
     PgPoolOptions::new()
         .max_connections(5)
+        // Lets go of connections it isn't using, because the database only has a few.
+        .idle_timeout(Duration::from_secs(60))
         .acquire_timeout(Duration::from_secs(10))
         .connect(database_url)
         .await

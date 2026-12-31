@@ -11,8 +11,8 @@ const nextConfig: NextConfig = {
   ],
   cacheComponents: true,
   partialPrefetching: true,
-  // Lets the team upload PDFs of up to 10 MB.
-  experimental: { serverActions: { bodySizeLimit: "11mb" } },
+  // Lets the team upload PDFs of up to 4 MB, which is the most Vercel allows.
+  experimental: { serverActions: { bodySizeLimit: "4.4mb" } },
   turbopack: {
     rules: {
       "*.css": {

@@ -1,11 +1,15 @@
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8080";
+import { BACKEND_URL } from "@/lib/backend";
 
 // The browser talks to this route, and this route talks to the Rust server.
 export async function POST(request: Request) {
   try {
     const response = await fetch(`${BACKEND_URL}/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        // Lets the server limit how much one visitor can send.
+        "x-visitor": request.headers.get("x-forwarded-for") ?? "",
+      },
       body: await request.text(),
       signal: AbortSignal.timeout(60_000),
     });
