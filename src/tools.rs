@@ -117,6 +117,7 @@ async fn try_run(call: &Call<'_>, name: &str, input: &Value) -> Result<Value, Ap
     }
 }
 
+
 // Step one: check the details and remember them. Nothing is booked yet.
 async fn prepare(call: &Call<'_>, input: &Value) -> Result<Value, AppError> {
     let request: BookingRequest = serde_json::from_value(input.clone()).map_err(|_| {
@@ -129,9 +130,14 @@ async fn prepare(call: &Call<'_>, input: &Value) -> Result<Value, AppError> {
     if request.customer_name.trim().is_empty() {
         return Err(AppError::BadRequest("we need the customer's name".to_string()));
     }
-    appointments::clean_phone(&request.phone)?;
+    let phone = appointments::clean_phone(&request.phone)?;
 
     let timezone = schedule::load_timezone(call.pool).await?;
+
+    if db::already_booked(call.pool, &phone, &request.service, request.starts_at).await? {
+        return Ok(json!({ "booked": true, "note": "This caller already has this appointment." }));
+    }
+
     let local = request.starts_at.with_timezone(&timezone);
     let day = schedule::free_slots(call.pool, &request.service, local.date_naive()).await?;
 
@@ -139,22 +145,58 @@ async fn prepare(call: &Call<'_>, input: &Value) -> Result<Value, AppError> {
         return Err(AppError::Conflict("that time is not free".to_string()));
     }
 
-    let booking = PendingBooking {
+    let mut booking = PendingBooking {
         service: day.service,
         customer_name: request.customer_name.trim().to_string(),
-        phone: request.phone,
+        phone,
         starts_at: request.starts_at,
         turn: call.turn,
     };
+
+    // If the caller has already heard these same details, don't start the wait again.
+    if let Some(earlier) = db::load_pending(call.pool, call.conversation_id).await? {
+        let same = earlier.service == booking.service
+            && earlier.phone == booking.phone
+            && earlier.starts_at == booking.starts_at
+            && earlier.customer_name.to_lowercase() == booking.customer_name.to_lowercase();
+
+        if same {
+            booking.turn = earlier.turn;
+        }
+    }
     db::save_pending(call.pool, call.conversation_id, &booking).await?;
 
-    Ok(json!({
-        "booked": false,
-        "read_back": describe(&booking, timezone),
-        "next": "Read these details to the caller, ask if they are right, and wait for the answer.",
-    }))
+    let next = if booking.turn < call.turn {
+        "The caller has already heard these details. If they just said yes, use confirm_booking now."
+    } else {
+        "Read these details to the caller, ask if they are right, and wait for the answer."
+    };
+
+    Ok(json!({ "booked": false, "read_back": describe(&booking, timezone), "next": next }))
 }
 
+// Reminds the AI where a booking has got to, because it can't see its earlier tool use.
+pub async fn booking_note(call: &Call<'_>) -> Result<String, AppError> {
+    let Some(booking) = db::load_pending(call.pool, call.conversation_id).await? else {
+        return Ok(String::new());
+    };
+
+    let timezone = schedule::load_timezone(call.pool).await?;
+    let details = describe(&booking, timezone);
+    let done =
+        db::already_booked(call.pool, &booking.phone, &booking.service, booking.starts_at).await?;
+
+    Ok(if done {
+        format!(" Already booked in this conversation: {details}. Don't book it again.")
+    } else {
+        format!(
+            " Waiting for the caller to agree to: {details}. \
+             If they say yes, use confirm_booking straight away. \
+             If they change something, use prepare_booking with the new details."
+        )
+    })
+}
+   
 // Step two: book it, but only if the caller has replied since hearing the details.
 async fn confirm(call: &Call<'_>) -> Result<Value, AppError> {
     let booking = db::load_pending(call.pool, call.conversation_id)

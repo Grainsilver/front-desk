@@ -87,7 +87,9 @@ impl Agent {
     // Tries each model in turn. If one is busy, the next starts from the beginning.
     async fn answer(&self, call: &tools::Call<'_>, history: &[Value]) -> Result<String, AppError> {
         let timezone = schedule::load_timezone(&self.pool).await?;
-        let instructions = instructions(&self.business_name, Utc::now().with_timezone(&timezone));
+                let mut instructions =
+            instructions(&self.business_name, Utc::now().with_timezone(&timezone));
+        instructions.push_str(&tools::booking_note(call).await?);
 
         for model in &self.gemini.models {
             match self.answer_with(call, model, &instructions, history).await {
