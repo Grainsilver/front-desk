@@ -2,8 +2,10 @@ use axum::{extract::State, routing::post, Json, Router};
 use chrono::{DateTime, Days, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sqlx::PgPool;
 
+use crate::db;
 use crate::error::AppError;
 use crate::gemini::{self, Gemini};
 use crate::schedule;
@@ -20,11 +22,13 @@ pub struct Agent {
 
 #[derive(Deserialize)]
 struct ChatRequest {
+    conversation_id: Option<String>,
     message: String,
 }
 
 #[derive(Serialize)]
 struct ChatReply {
+    conversation_id: String,
     reply: String,
 }
 
@@ -44,18 +48,49 @@ async fn chat(
         ));
     }
 
-    let reply = agent.answer(message).await?;
-    Ok(Json(ChatReply { reply }))
+    let conversation_id = match request.conversation_id {
+        None => db::start_conversation(&agent.pool).await?,
+        Some(id) if db::conversation_exists(&agent.pool, &id).await? => id,
+        Some(_) => {
+            return Err(AppError::NotFound("we couldn't find that conversation".to_string()));
+        }
+    };
+
+    let mut history = load_history(&agent.pool, &conversation_id).await?;
+    history.push(gemini::user_step(message));
+
+    let call = tools::Call {
+        pool: &agent.pool,
+        conversation_id: &conversation_id,
+        turn: db::current_turn(&agent.pool, &conversation_id).await?,
+    };
+
+    let reply = agent.answer(&call, &history).await?;
+    db::save_exchange(&agent.pool, &conversation_id, message, &reply).await?;
+
+    Ok(Json(ChatReply { conversation_id, reply }))
+}
+
+async fn load_history(pool: &PgPool, conversation_id: &str) -> Result<Vec<Value>, AppError> {
+    let messages = db::recent_messages(pool, conversation_id).await?;
+
+    Ok(messages
+        .iter()
+        .map(|(speaker, body)| match speaker.as_str() {
+            "caller" => gemini::user_step(body),
+            _ => json!({ "type": "model_output", "content": [{ "type": "text", "text": body }] }),
+        })
+        .collect())
 }
 
 impl Agent {
     // Tries each model in turn. If one is busy, the next starts from the beginning.
-    async fn answer(&self, message: &str) -> Result<String, AppError> {
+    async fn answer(&self, call: &tools::Call<'_>, history: &[Value]) -> Result<String, AppError> {
         let timezone = schedule::load_timezone(&self.pool).await?;
         let instructions = instructions(&self.business_name, Utc::now().with_timezone(&timezone));
 
         for model in &self.gemini.models {
-            match self.answer_with(model, &instructions, message).await {
+            match self.answer_with(call, model, &instructions, history).await {
                 Err(AppError::Busy(reason)) => tracing::warn!("{reason}, trying the next model"),
                 result => return result,
             }
@@ -66,28 +101,29 @@ impl Agent {
 
     async fn answer_with(
         &self,
+        call: &tools::Call<'_>,
         model: &str,
         instructions: &str,
-        message: &str,
+        history: &[Value],
     ) -> Result<String, AppError> {
         let menu = tools::menu();
-        let mut history = vec![gemini::user_step(message)];
+        let mut history = history.to_vec();
 
         for _ in 0..MAX_ROUNDS {
             let steps = self.gemini.next_steps(model, instructions, &menu, &history).await?;
             history.extend(steps.iter().cloned());
 
-            let calls: Vec<_> = steps.iter().filter(|s| s["type"] == "function_call").collect();
+            let requests: Vec<_> = steps.iter().filter(|s| s["type"] == "function_call").collect();
 
-            if calls.is_empty() {
+            if requests.is_empty() {
                 return gemini::read_text(&steps)
                     .ok_or_else(|| AppError::Internal("Gemini gave no answer".to_string()));
             }
 
-            for call in calls {
-                let name = call["name"].as_str().unwrap_or_default();
-                let result = tools::run(&self.pool, name, &call["arguments"]).await;
-                history.push(gemini::result_step(call, &result));
+            for request in requests {
+                let name = request["name"].as_str().unwrap_or_default();
+                let result = tools::run(call, name, &request["arguments"]).await;
+                history.push(gemini::result_step(request, &result));
             }
         }
 
@@ -108,7 +144,12 @@ fn instructions(business_name: &str, now: DateTime<Tz>) -> String {
          It is now {} at the business. The next two weeks are: {}. \
          Use your tools for every price, opening hour and free time. Never guess them. \
          If there are many free times, offer two or three. Say times like '10 AM'. \
-         You cannot book, move or cancel appointments yet. Say so, and don't offer to. \
+         To book, you need the service, day, time, full name and phone number. \
+         If the caller hasn't told you one of them, ask. Never guess or assume it. \
+         Then use prepare_booking, read the details back, and ask if they are right. \
+         Use confirm_booking only after they say yes. \
+         Never say an appointment is booked unless confirm_booking returned booked: true. \
+         You cannot move or cancel appointments yet. Say so, and don't offer to. \
          Never give medical advice.",
         now.format("%A %Y-%m-%d, %H:%M"),
         calendar.join(", "),

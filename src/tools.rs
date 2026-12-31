@@ -1,13 +1,23 @@
+use chrono_tz::Tz;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
-use crate::db;
+use crate::appointments;
+use crate::db::{self, PendingBooking};
 use crate::error::AppError;
+use crate::models::BookingRequest;
 use crate::schedule;
 
 const DAYS: [&str; 7] = [
     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
 ];
+
+// Which conversation a tool is working for, and how far along it is.
+pub struct Call<'a> {
+    pub pool: &'a PgPool,
+    pub conversation_id: &'a str,
+    pub turn: i64,
+}
 
 // The menu of tools Gemini may ask for.
 pub fn menu() -> Value {
@@ -42,15 +52,43 @@ pub fn menu() -> Value {
                 },
                 "required": ["service", "date"]
             }
+        },
+        {
+            "type": "function",
+            "name": "prepare_booking",
+            "description": "Check booking details before booking. This does NOT book anything. Never guess a detail: if the caller has not said the service, day, time, name or phone number, ask them first.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "service": {
+                        "type": "string",
+                        "description": "The service name, exactly as list_services gives it."
+                    },
+                    "customer_name": { "type": "string", "description": "The caller's full name." },
+                    "phone": { "type": "string", "description": "The caller's phone number." },
+                    "starts_at": {
+                        "type": "string",
+                        "description": "The start time, copied exactly from check_availability, for example 2027-02-02T10:00:00-05:00."
+                    }
+                },
+                "required": ["service", "customer_name", "phone", "starts_at"]
+            }
+        },
+        {
+            "type": "function",
+            "name": "confirm_booking",
+            "description": "Book the appointment from prepare_booking. Only use this after the caller has heard the details and said yes.",
+            "parameters": { "type": "object", "properties": {} }
         }
     ])
 }
 
 // Runs one tool. Problems come back as data, so Gemini can explain them to the caller.
-pub async fn run(pool: &PgPool, name: &str, input: &Value) -> Value {
-    tracing::info!("tool: {name} {input}");
+pub async fn run(call: &Call<'_>, name: &str, input: &Value) -> Value {
+    // Only the name is logged, because the input can hold a phone number.
+    tracing::info!("tool: {name}");
 
-    match try_run(pool, name, input).await {
+    match try_run(call, name, input).await {
         Ok(result) => result,
         Err(error) => {
             let (_, message) = error.explain();
@@ -59,7 +97,9 @@ pub async fn run(pool: &PgPool, name: &str, input: &Value) -> Value {
     }
 }
 
-async fn try_run(pool: &PgPool, name: &str, input: &Value) -> Result<Value, AppError> {
+async fn try_run(call: &Call<'_>, name: &str, input: &Value) -> Result<Value, AppError> {
+    let pool = call.pool;
+
     match name {
         "list_services" => Ok(json!(db::list_services(pool).await?)),
         "get_opening_hours" => opening_hours(pool).await,
@@ -71,8 +111,102 @@ async fn try_run(pool: &PgPool, name: &str, input: &Value) -> Result<Value, AppE
 
             Ok(json!(schedule::free_slots(pool, service, date).await?))
         }
+        "prepare_booking" => prepare(call, input).await,
+        "confirm_booking" => confirm(call).await,
         _ => Err(AppError::BadRequest(format!("there is no tool called '{name}'"))),
     }
+}
+
+// Step one: check the details and remember them. Nothing is booked yet.
+async fn prepare(call: &Call<'_>, input: &Value) -> Result<Value, AppError> {
+    let request: BookingRequest = serde_json::from_value(input.clone()).map_err(|_| {
+        AppError::BadRequest(
+            "this needs service, customer_name, phone, and starts_at copied from check_availability"
+                .to_string(),
+        )
+    })?;
+
+    if request.customer_name.trim().is_empty() {
+        return Err(AppError::BadRequest("we need the customer's name".to_string()));
+    }
+    appointments::clean_phone(&request.phone)?;
+
+    let timezone = schedule::load_timezone(call.pool).await?;
+    let local = request.starts_at.with_timezone(&timezone);
+    let day = schedule::free_slots(call.pool, &request.service, local.date_naive()).await?;
+
+    if !day.slots.contains(&local) {
+        return Err(AppError::Conflict("that time is not free".to_string()));
+    }
+
+    let booking = PendingBooking {
+        service: day.service,
+        customer_name: request.customer_name.trim().to_string(),
+        phone: request.phone,
+        starts_at: request.starts_at,
+        turn: call.turn,
+    };
+    db::save_pending(call.pool, call.conversation_id, &booking).await?;
+
+    Ok(json!({
+        "booked": false,
+        "read_back": describe(&booking, timezone),
+        "next": "Read these details to the caller, ask if they are right, and wait for the answer.",
+    }))
+}
+
+// Step two: book it, but only if the caller has replied since hearing the details.
+async fn confirm(call: &Call<'_>) -> Result<Value, AppError> {
+    let booking = db::load_pending(call.pool, call.conversation_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("use prepare_booking first".to_string()))?;
+
+    if booking.turn >= call.turn {
+        return Err(AppError::BadRequest(
+            "not booked: read the details to the caller and wait for them to say yes".to_string(),
+        ));
+    }
+
+    let request = BookingRequest {
+        service: booking.service.clone(),
+        customer_name: booking.customer_name.clone(),
+        phone: booking.phone.clone(),
+        starts_at: booking.starts_at,
+    };
+
+    match appointments::book(call.pool, request).await {
+        Ok(_) => {}
+        // If this same caller already has this exact slot, an earlier try worked.
+        Err(AppError::Conflict(message)) => {
+            let ours = db::already_booked(
+                call.pool,
+                &booking.phone,
+                &booking.service,
+                booking.starts_at,
+            )
+            .await?;
+
+            if !ours {
+                return Err(AppError::Conflict(message));
+            }
+        }
+        Err(error) => return Err(error),
+    }
+
+    let timezone = schedule::load_timezone(call.pool).await?;
+    Ok(json!({ "booked": true, "details": describe(&booking, timezone) }))
+}
+
+fn describe(booking: &PendingBooking, timezone: Tz) -> String {
+    let when = booking.starts_at.with_timezone(&timezone);
+
+    format!(
+        "{} for {}, {}, phone {}",
+        booking.service,
+        booking.customer_name,
+        when.format("%A %-d %B at %-I:%M %p"),
+        booking.phone,
+    )
 }
 
 async fn opening_hours(pool: &PgPool) -> Result<Value, AppError> {

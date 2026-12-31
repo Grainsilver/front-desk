@@ -90,7 +90,7 @@ fn explain_booking_error(error: sqlx::Error) -> AppError {
     }
 }
 
-fn clean_phone(phone: &str) -> Result<String, AppError> {
+pub fn clean_phone(phone: &str) -> Result<String, AppError> {
     let digits: String = phone.chars().filter(|c| c.is_ascii_digit()).collect();
 
     if digits.len() < 7 || digits.len() > 15 {
