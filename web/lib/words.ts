@@ -39,7 +39,7 @@ export function shiftDate(date: string, days: number) {
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
-const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+export const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
 // "book a cleaning for Ada Cole, Tuesday..." becomes "Booked a cleaning for Ada Cole, Tuesday..."
 function done(details: string) {
@@ -92,6 +92,14 @@ export function describeStep(step: Step): { title: string; detail: string; impor
             important: true,
           }
         : { title: "Tried to pass the caller on", detail: problem, important: false };
+    case "keep_in_touch":
+      return succeeded
+        ? {
+            title: `Saved ${text(input.customer_name)} as a lead`,
+            detail: sentence(text(input.interest)),
+            important: true,
+          }
+        : { title: "Tried to save a lead", detail: problem, important: false };
     default:
       return { title: name, detail: problem, important: false };
   }

@@ -61,19 +61,47 @@ export type ConversationView = {
   steps: Step[];
 };
 
+export type Role = "admin" | "staff";
+export type Me = { id: number; full_name: string; email: string; role: Role };
+export type TeamMember = Me & { active: boolean };
+
+export type LeadStatus = "new" | "contacted" | "booked" | "lost";
+export type Lead = {
+  id: number;
+  conversation_id: string;
+  full_name: string;
+  phone: string;
+  interest: string;
+  status: LeadStatus;
+  notes: string;
+  created_at: string;
+};
+
+export type Overview = {
+  days: number;
+  chats: number;
+  chats_while_closed: number;
+  waiting_for_call: number;
+  by_day: { date: string; chats: number; visits: number }[];
+  services: { name: string; visits: number; value_usd: number }[];
+  leads: { status: LeadStatus; people: number }[];
+};
+
 // Asks the Rust server for something, as the person who is logged in.
-export async function callOffice(path: string, method: "GET" | "POST" = "GET") {
+export async function callOffice(path: string, method: "GET" | "POST" = "GET", body?: unknown) {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) redirect("/team/login");
 
   const response = await fetch(`${BACKEND_URL}${path}`, {
     method,
     cache: "no-store",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
   });
 
   if (response.status === 401) redirect("/team/login");
+  if (response.status === 403) redirect("/team");
   return response;
 }
 

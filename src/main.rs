@@ -1,4 +1,5 @@
 mod actions;
+mod admin;
 mod agent_db;
 mod appointments;
 mod catalog;
@@ -7,6 +8,7 @@ mod config;
 mod db;
 mod error;
 mod gemini;
+mod leads;
 mod models;
 mod office;
 mod routes;
@@ -45,7 +47,9 @@ async fn main() {
     let app = routes::router(pool.clone())
         .merge(chat::router(agent))
         .merge(staff::router(pool.clone()))
-        .merge(office::router(pool));
+        .merge(office::router(pool.clone()))
+        .merge(leads::router(pool.clone()))
+        .merge(admin::router(pool));
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
         .await

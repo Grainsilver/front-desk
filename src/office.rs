@@ -113,7 +113,7 @@ async fn day(
     let activity = sqlx::query_as(
         "SELECT id, conversation_id, name, input, result, succeeded, created_at
          FROM tool_calls t
-         WHERE ((name IN ('confirm', 'request_human') AND succeeded)
+         WHERE ((name IN ('confirm', 'request_human', 'keep_in_touch') AND succeeded)
                 OR result->>'error' IN ('that time is not free', 'that time is already taken'))
            AND NOT EXISTS (
                SELECT 1 FROM tool_calls earlier
@@ -143,12 +143,13 @@ async fn day(
 
 const CONVERSATION_LIST: &str = "
     SELECT c.id, c.started_at, last.created_at AS last_message_at, last.body AS preview,
-           coalesce(h.customer_name, nullif(p.customer_name, ''), cu.full_name) AS customer,
+           coalesce(h.customer_name, nullif(p.customer_name, ''), cu.full_name, l.full_name) AS customer,
            CASE WHEN h.status = 'open' THEN 'Call back'
                 WHEN p.done AND p.kind = 'book' THEN 'Booked'
                 WHEN p.done AND p.kind = 'move' THEN 'Moved'
                 WHEN p.done AND p.kind = 'cancel' THEN 'Cancelled'
                 WHEN p.kind IS NOT NULL THEN 'Not finished'
+                WHEN l.id IS NOT NULL THEN 'Lead'
                 ELSE 'Answered' END AS outcome
     FROM conversations c
     JOIN LATERAL (
@@ -159,6 +160,10 @@ const CONVERSATION_LIST: &str = "
         SELECT customer_name, status FROM handoffs
         WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1
     ) h ON true
+    LEFT JOIN LATERAL (
+        SELECT id, full_name FROM leads
+        WHERE conversation_id = c.id ORDER BY id DESC LIMIT 1
+    ) l ON true
     LEFT JOIN pending_actions p ON p.conversation_id = c.id
     LEFT JOIN customers cu ON cu.phone = p.phone
     WHERE $1::text IS NULL OR c.id = $1
@@ -244,10 +249,20 @@ async fn close_handoff(
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    let closed = sqlx::query("UPDATE handoffs SET status = 'closed' WHERE id = $1 AND status = 'open'")
-        .bind(id)
-        .execute(&pool)
-        .await?;
+    // Someone who has been called back is no longer a new lead.
+    let closed = sqlx::query(
+        "WITH called AS (
+             UPDATE handoffs SET status = 'closed' WHERE id = $1 AND status = 'open'
+             RETURNING phone
+         ), moved_on AS (
+             UPDATE leads SET status = 'contacted', updated_at = now()
+             WHERE status = 'new' AND phone IN (SELECT phone FROM called)
+         )
+         SELECT phone FROM called",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await?;
 
     if closed.rows_affected() == 0 {
         return Err(AppError::NotFound("that call-back is already done".to_string()));

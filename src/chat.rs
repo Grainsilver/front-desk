@@ -154,6 +154,8 @@ fn instructions(business_name: &str, now: DateTime<Tz>) -> String {
          Prepare the booking, move or cancellation, read it back, and ask if it is right. \
          Use confirm only after they say yes, and only say it is done if confirm returned done: true. \
          If they want a person, or you can't help, get their name and number and use request_human. \
+         If they are interested but not ready to book, offer once to take their name and number \
+         so the team can follow up. If they agree, use keep_in_touch. If not, don't ask again. \
          If it sounds like a medical emergency, tell them to call 911 now. \
          Never give medical advice.",
         now.format("%A %Y-%m-%d, %H:%M"),

@@ -11,6 +11,7 @@ export async function logIn(_: LoginState, form: FormData): Promise<LoginState> 
   const email = String(form.get("email") ?? "");
   const password = String(form.get("password") ?? "");
   let token = "";
+  let home = "/team";
 
   try {
     const response = await fetch(`${BACKEND_URL}/staff/login`, {
@@ -25,6 +26,7 @@ export async function logIn(_: LoginState, form: FormData): Promise<LoginState> 
       return { problem: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.`, email };
     }
     token = answer.token;
+    if (answer.role === "admin") home = "/team/overview";
   } catch {
     return { problem: "The clinic's server isn't answering. Start it, then try again.", email };
   }
@@ -37,7 +39,7 @@ export async function logIn(_: LoginState, form: FormData): Promise<LoginState> 
     path: "/",
     maxAge: 60 * 60 * 12,
   });
-  redirect("/team");
+  redirect(home);
 }
 
 export async function logOut() {
@@ -51,11 +53,51 @@ export async function logOut() {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(5_000),
   }).catch(() => null);
-  redirect("/team/login");
 }
 
 export async function markAsCalled(form: FormData) {
   const id = Number(form.get("id"));
   if (Number.isInteger(id)) await callOffice(`/office/handoffs/${id}/close`, "POST");
   revalidatePath("/team", "layout");
+}
+
+// ---- Forms that can go wrong: they say what happened, next to the button ----
+
+export type Saved = { problem?: string; done?: string };
+
+async function send(path: string, body: unknown, done: string): Promise<Saved> {
+  const response = await callOffice(path, "POST", body);
+  if (!response.ok) {
+    const problem = String((await response.json().catch(() => ({}))).error ?? "that didn't save");
+    return { problem: `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.` };
+  }
+  revalidatePath("/team", "layout");
+  return { done };
+}
+
+const read = (form: FormData, field: string) => String(form.get(field) ?? "");
+
+export async function saveLead(_: Saved, form: FormData) {
+  const body = { status: read(form, "status"), notes: read(form, "notes") };
+  return send(`/office/leads/${Number(form.get("id"))}`, body, "Saved");
+}
+
+export async function addPerson(_: Saved, form: FormData) {
+  const body = {
+    full_name: read(form, "full_name"),
+    email: read(form, "email"),
+    role: read(form, "role"),
+    password: read(form, "password"),
+  };
+  return send("/admin/staff", body, `${body.full_name.trim()} can log in now`);
+}
+
+export async function changeAccess(_: Saved, form: FormData) {
+  const body = { role: read(form, "role"), active: read(form, "active") === "true" };
+  return send(`/admin/staff/${Number(form.get("id"))}`, body, "Saved");
+}
+
+export async function resetPassword(_: Saved, form: FormData) {
+  const body = { password: read(form, "password") };
+  return send(`/admin/staff/${Number(form.get("id"))}/password`, body, "Password changed");
 }

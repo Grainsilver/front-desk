@@ -135,6 +135,20 @@ pub fn menu() -> Value {
                 },
                 "required": ["customer_name", "phone", "reason"]
             }
+        },
+        {
+            "type": "function",
+            "name": "keep_in_touch",
+            "description": "Save the details of a caller who is interested but not ready to book, so the team can follow up. Only use it after they agree to leave their name and number.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "customer_name": { "type": "string", "description": "The caller's full name." },
+                    "phone": { "type": "string", "description": "The caller's phone number." },
+                    "interest": { "type": "string", "description": "What they are interested in, in a few words." }
+                },
+                "required": ["customer_name", "phone", "interest"]
+            }
         }
     ])
 }
@@ -183,6 +197,7 @@ async fn try_run(call: &Call<'_>, name: &str, input: &Value) -> Result<Value, Ap
         "prepare_cancel" => actions::prepare(call, "cancel", input).await,
         "confirm" => actions::confirm(call).await,
         "request_human" => actions::request_human(call, input).await,
+        "keep_in_touch" => actions::keep_in_touch(call, input).await,
         _ => Err(AppError::BadRequest(format!("there is no tool called '{name}'"))),
     }
 }

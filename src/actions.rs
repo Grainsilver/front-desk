@@ -6,6 +6,7 @@ use crate::agent_db::{self, PendingAction};
 use crate::appointments;
 use crate::db;
 use crate::error::AppError;
+use crate::leads;
 use crate::models::{BookingRequest, RescheduleRequest, UpcomingAppointment};
 use crate::schedule;
 use crate::tools::{text, Call};
@@ -40,6 +41,9 @@ async fn prepare_booking(call: &Call<'_>, input: &Value) -> Result<Value, AppErr
     if db::already_booked(call.pool, &phone, service, starts_at).await? {
         return Ok(json!({ "done": true, "note": "This caller already has this appointment." }));
     }
+
+    // Saved before the time is checked, so nobody is lost because a slot was taken.
+    save_lead(call, customer_name, &phone, service).await;
 
     let timezone = schedule::load_timezone(call.pool).await?;
     let local = starts_at.with_timezone(&timezone);
@@ -188,6 +192,9 @@ pub async fn confirm(call: &Call<'_>) -> Result<Value, AppError> {
                 starts_at: action.starts_at,
             };
             appointments::book(call.pool, request).await?;
+            if let Err(error) = leads::mark_booked(call.pool, &action.phone).await {
+                tracing::error!("could not mark a lead as booked: {error}");
+            }
         }
     }
 
@@ -208,11 +215,36 @@ pub async fn request_human(call: &Call<'_>, input: &Value) -> Result<Value, AppE
     }
 
     agent_db::save_handoff(call.pool, call.conversation_id, customer_name, &phone, &reason).await?;
+    save_lead(call, customer_name, &phone, &reason).await;
 
     Ok(json!({
         "done": true,
         "note": "A member of the team will call them back. Don't promise a time.",
     }))
+}
+
+// ---- Interested, but not ready to book ----
+
+pub async fn keep_in_touch(call: &Call<'_>, input: &Value) -> Result<Value, AppError> {
+    let customer_name = text(input, "customer_name")?.trim();
+    let phone = appointments::clean_phone(text(input, "phone")?)?;
+    let interest = text(input, "interest")?.trim();
+
+    if customer_name.is_empty() || interest.is_empty() {
+        return Err(AppError::BadRequest("we need a name and what they want".to_string()));
+    }
+
+    save_lead(call, customer_name, &phone, interest).await;
+    Ok(json!({ "done": true, "note": "The team has their details. Don't promise a time." }))
+}
+
+// A lead that can't be saved must never stop the caller from booking.
+async fn save_lead(call: &Call<'_>, name: &str, phone: &str, interest: &str) {
+    let interest: String = interest.trim().chars().take(200).collect();
+    let saved = leads::save(call.pool, call.conversation_id, name, phone, &interest).await;
+    if let Err(error) = saved {
+        tracing::error!("could not save a lead: {error}");
+    }
 }
 
 // Reminds the AI where things have got to, because it can't see its earlier tool use.

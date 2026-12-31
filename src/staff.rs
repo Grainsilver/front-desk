@@ -23,6 +23,7 @@ pub struct StaffMember {
     pub id: i64,
     pub full_name: String,
     pub email: String,
+    pub role: String,
 }
 
 #[derive(FromRow)]
@@ -30,6 +31,7 @@ struct LoginRow {
     id: i64,
     full_name: String,
     password_hash: String,
+    role: String,
     is_locked: bool,
 }
 
@@ -43,6 +45,7 @@ struct LoginRequest {
 struct LoginReply {
     token: String,
     full_name: String,
+    role: String,
 }
 
 pub fn router(pool: PgPool) -> Router {
@@ -66,8 +69,9 @@ async fn login(
 ) -> Result<Json<LoginReply>, AppError> {
     let email = request.email.trim().to_lowercase();
     let found: Option<LoginRow> = sqlx::query_as(
-        "SELECT id, full_name, password_hash, coalesce(locked_until > now(), false) AS is_locked
-         FROM staff WHERE email = $1",
+        "SELECT id, full_name, password_hash, role,
+                coalesce(locked_until > now(), false) AS is_locked
+         FROM staff WHERE email = $1 AND active",
     )
     .bind(&email)
     .fetch_optional(&pool)
@@ -121,7 +125,7 @@ async fn login(
     .execute(&pool)
     .await?;
 
-    Ok(Json(LoginReply { token, full_name: staff.full_name }))
+    Ok(Json(LoginReply { token, full_name: staff.full_name, role: staff.role }))
 }
 
 async fn logout(State(pool): State<PgPool>, headers: HeaderMap) -> Result<StatusCode, AppError> {
@@ -148,9 +152,9 @@ pub async fn require_staff(
     let token = read_token(request.headers()).ok_or_else(please_log_in)?;
 
     let staff: StaffMember = sqlx::query_as(
-        "SELECT s.id, s.full_name, s.email
+        "SELECT s.id, s.full_name, s.email, s.role
          FROM staff_sessions t JOIN staff s ON s.id = t.staff_id
-         WHERE t.token_hash = $1 AND t.expires_at > now()",
+         WHERE t.token_hash = $1 AND t.expires_at > now() AND s.active",
     )
     .bind(fingerprint(token))
     .fetch_optional(&pool)
@@ -158,6 +162,18 @@ pub async fn require_staff(
     .ok_or_else(please_log_in)?;
 
     request.extensions_mut().insert(staff);
+    Ok(next.run(request).await)
+}
+
+// Goes after require_staff, on routes that only an admin may use.
+pub async fn require_admin(
+    Extension(staff): Extension<StaffMember>,
+    request: Request,
+    next: Next,
+) -> Result<Response, AppError> {
+    if staff.role != "admin" {
+        return Err(AppError::Forbidden("only an admin can do this".to_string()));
+    }
     Ok(next.run(request).await)
 }
 
@@ -180,6 +196,15 @@ fn please_log_in() -> AppError {
 // ---- Passwords ----
 // Hashing is slow on purpose, so it runs on its own thread and doesn't hold up callers.
 
+pub async fn new_password_hash(password: String) -> Result<String, AppError> {
+    if password.chars().count() < MIN_PASSWORD_LENGTH {
+        return Err(AppError::BadRequest(format!(
+            "the password needs at least {MIN_PASSWORD_LENGTH} characters"
+        )));
+    }
+    hash_password(password).await
+}
+
 async fn hash_password(password: String) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || {
         Argon2::default()
@@ -201,7 +226,7 @@ async fn check_password(password: String, hash: String) -> Result<bool, AppError
     .map_err(|error| AppError::Internal(format!("checking stopped: {error}")))?
 }
 
-// ---- Adding staff, from the terminal only ----
+// ---- Adding an admin from the terminal. Admins add everyone else on the Team screen. ----
 
 pub async fn add_from_terminal(pool: &PgPool) {
     let full_name = ask("Full name: ");
@@ -230,9 +255,10 @@ pub async fn add_from_terminal(pool: &PgPool) {
 
     // Using the same email again changes the password and logs that person out everywhere.
     let saved: Result<i64, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO staff (full_name, email, password_hash) VALUES ($1, $2, $3)
+        "INSERT INTO staff (full_name, email, password_hash, role) VALUES ($1, $2, $3, 'admin')
          ON CONFLICT (email) DO UPDATE SET
              full_name = EXCLUDED.full_name, password_hash = EXCLUDED.password_hash,
+             role = 'admin', active = true,
              failed_logins = 0, locked_until = NULL
          RETURNING id",
     )
@@ -249,7 +275,7 @@ pub async fn add_from_terminal(pool: &PgPool) {
                 .execute(pool)
                 .await
                 .expect("could not clear old logins");
-            println!("Saved. {full_name} can now log in as {email}.");
+            println!("Saved. {full_name} can now log in as {email}, as an admin.");
         }
         Err(error) => println!("Not added: {error}"),
     }
