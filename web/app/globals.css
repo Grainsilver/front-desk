@@ -8,14 +8,78 @@
   --font-sans: "Bricolage Grotesque Variable", sans-serif;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
-  background: var(--color-gum);
+  background: white;
   color: var(--color-ink);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
 }
 
 :focus-visible {
   outline: 3px solid var(--color-berry);
   outline-offset: 2px;
+}
+
+/* The smile: teeth that hang from the pink gum into the dark. */
+.smile {
+  --gum-depth: 3.5rem;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0.4rem;
+  overflow: hidden;
+  padding: 0.5rem 0.4rem 3rem;
+  background: linear-gradient(var(--color-gum) var(--gum-depth), var(--color-ink) var(--gum-depth));
+}
+
+.tooth {
+  display: block;
+  flex: 1 1 0;
+  background: white;
+  color: var(--color-ink);
+  text-align: center;
+  border-radius: 50% 50% 44% 44% / 3.2rem 3.2rem 4.5rem 4.5rem;
+}
+
+.tooth-front {
+  max-width: 19rem;
+  min-height: 21rem;
+  padding: 5rem 0.5rem 3rem;
+}
+
+button.tooth-front {
+  transition: translate 0.25s ease-out;
+}
+button.tooth-front:hover,
+button.tooth-front:focus-visible {
+  translate: 0 0.75rem;
+}
+button.tooth-front:focus-visible {
+  outline-color: var(--color-gum);
+}
+
+.tooth-side {
+  flex-grow: 0.72;
+  max-width: 13rem;
+  height: 16.5rem;
+}
+
+.tooth-back {
+  flex-grow: 0.6;
+  max-width: 11rem;
+  height: 12rem;
+}
+
+@media (max-width: 767px) {
+  .tooth-back { display: none; }
+  .tooth-side { flex: 0 0 1.4rem; height: 9.5rem; margin-inline: -0.6rem; }
+  .tooth-front { min-height: 14rem; padding: 4rem 0.25rem 2rem; }
 }
 
 .typing span {
@@ -33,6 +97,16 @@ body {
   30% { opacity: 1; }
 }
 
+.chat-rise {
+  animation: rise 0.25s ease-out;
+}
+
+@keyframes rise {
+  from { translate: 0 1.5rem; opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .typing span { animation: none; }
+  html { scroll-behavior: auto; }
+  .typing span, .chat-rise { animation: none; }
+  button.tooth-front { transition: none; }
 }

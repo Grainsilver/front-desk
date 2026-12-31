@@ -187,7 +187,7 @@ async fn try_run(call: &Call<'_>, name: &str, input: &Value) -> Result<Value, Ap
     }
 }
 
-async fn opening_hours(pool: &PgPool) -> Result<Value, AppError> {
+pub async fn opening_hours(pool: &PgPool) -> Result<Value, AppError> {
     let open_days = db::weekly_hours(pool).await?;
 
     let week: Vec<Value> = DAYS

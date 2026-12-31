@@ -22,6 +22,7 @@ pub fn router(pool: PgPool) -> Router {
         .route("/hello", get(hello))
         .route("/services", get(list_services))
         .route("/services/{name}", get(get_service))
+        .route("/hours", get(list_hours))
         .route("/availability", get(get_availability))
         .route("/appointments", post(book_appointment))
         .route("/appointments/find", post(find_appointments))
@@ -97,4 +98,9 @@ async fn reschedule_appointment(
 ) -> Result<Json<Appointment>, AppError> {
     let appointment = appointments::reschedule(&pool, id, request).await?;
     Ok(Json(appointment))
+}
+
+async fn list_hours(State(pool): State<PgPool>) -> Result<Json<serde_json::Value>, AppError> {
+    let week = crate::tools::opening_hours(&pool).await?;
+    Ok(Json(week))
 }

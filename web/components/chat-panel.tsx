@@ -1,13 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
-
-type Message = { from: "caller" | "receptionist"; text: string };
-
-const WELCOME: Message = {
-  from: "receptionist",
-  text: "Hi, this is Bright Smile Dental. What can I help you with?",
-};
+import { FormEvent, ReactNode, useEffect, useId, useRef } from "react";
+import { useChat } from "@/components/chat-provider";
 
 const STARTERS = [
   "How much is a cleaning?",
@@ -15,86 +9,58 @@ const STARTERS = [
   "I need to move my appointment",
 ];
 
-export default function Chat() {
-  const [messages, setMessages] = useState<Message[]>([WELCOME]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const [waiting, setWaiting] = useState(false);
-  const [problem, setProblem] = useState("");
+export default function ChatPanel({
+  className = "",
+  focusInput = false,
+  close,
+}: {
+  className?: string;
+  focusInput?: boolean;
+  close?: ReactNode;
+}) {
+  const { messages, draft, setDraft, waiting, problem, send, startOver } = useChat();
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const id = useId();
 
   // Keep the newest message in view.
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [messages, waiting, problem]);
 
-  async function send(text: string) {
-    const message = text.trim();
-    if (!message || waiting) return;
-
-    setProblem("");
-    setDraft("");
-    setWaiting(true);
-    setMessages((current) => [...current, { from: "caller", text: message }]);
-
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversation_id: conversationId, message }),
-      });
-      const answer = await response.json();
-      if (!response.ok) throw new Error(answer.error);
-
-      setConversationId(answer.conversation_id);
-      setMessages((current) => [...current, { from: "receptionist", text: answer.reply }]);
-    } catch (error) {
-      // Take the message back out and return it to the box, ready to send again.
-      setMessages((current) => current.slice(0, -1));
-      setDraft(message);
-      setProblem(
-        error instanceof Error && error.message
-          ? error.message
-          : "Your message didn't send. Please try again.",
-      );
-    } finally {
-      setWaiting(false);
-      input.current?.focus();
-    }
-  }
+  useEffect(() => {
+    if (focusInput) input.current?.focus({ preventScroll: true });
+  }, [focusInput]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     send(draft);
-  }
-
-  function startOver() {
-    setMessages([WELCOME]);
-    setConversationId(null);
-    setDraft("");
-    setProblem("");
-    input.current?.focus();
+    input.current?.focus({ preventScroll: true });
   }
 
   return (
     <section
       aria-label="Chat with the front desk"
-      className="flex h-[36rem] max-h-[85dvh] flex-col rounded-[2.5rem] bg-white p-5 sm:p-7"
+      className={`flex flex-col bg-white p-5 text-ink sm:p-7 ${className}`}
     >
       <header className="flex items-start justify-between gap-4 pb-4">
         <div>
           <h2 className="text-xl font-semibold">Front desk</h2>
           <p className="text-sm">You&apos;re chatting with our AI receptionist.</p>
         </div>
-        <button
-          type="button"
-          onClick={startOver}
-          disabled={waiting}
-          className="shrink-0 rounded-full px-3 py-1.5 text-sm font-medium underline underline-offset-4 disabled:opacity-40"
-        >
-          Start over
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          {messages.length > 1 && (
+            <button
+              type="button"
+              onClick={startOver}
+              disabled={waiting}
+              className="rounded-full px-3 py-1.5 text-sm font-medium underline underline-offset-4 disabled:opacity-40"
+            >
+              Start over
+            </button>
+          )}
+          {close}
+        </div>
       </header>
 
       <div ref={list} role="log" aria-live="polite" className="flex-1 space-y-3 overflow-y-auto py-2">
@@ -143,11 +109,11 @@ export default function Chat() {
       )}
 
       <form onSubmit={submit} className="flex gap-2 pt-2">
-        <label htmlFor="message" className="sr-only">
+        <label htmlFor={id} className="sr-only">
           Your message
         </label>
         <input
-          id="message"
+          id={id}
           ref={input}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
