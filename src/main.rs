@@ -10,6 +10,7 @@ mod gemini;
 mod models;
 mod routes;
 mod schedule;
+mod staff;
 mod tools;
 
 #[tokio::main]
@@ -25,6 +26,12 @@ async fn main() {
     db::migrate(&pool).await;
     tracing::info!("database tables are up to date");
 
+    // "cargo run -- add-staff" adds a login and stops, instead of starting the server.
+    if std::env::args().nth(1).as_deref() == Some("add-staff") {
+        staff::add_from_terminal(&pool).await;
+        return;
+    }
+
     let agent = chat::Agent {
         pool: pool.clone(),
         gemini: gemini::Gemini::new(
@@ -34,7 +41,9 @@ async fn main() {
         business_name: config.business_name,
     };
 
-    let app = routes::router(pool).merge(chat::router(agent));
+    let app = routes::router(pool.clone())
+        .merge(chat::router(agent))
+        .merge(staff::router(pool));
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
         .await
