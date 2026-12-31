@@ -5,13 +5,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
+use crate::actions;
+use crate::agent_db;
 use crate::db;
 use crate::error::AppError;
 use crate::gemini::{self, Gemini};
 use crate::schedule;
 use crate::tools;
 
-const MAX_ROUNDS: usize = 5;
+const MAX_ROUNDS: usize = 6;
 
 #[derive(Clone)]
 pub struct Agent {
@@ -62,7 +64,7 @@ async fn chat(
     let call = tools::Call {
         pool: &agent.pool,
         conversation_id: &conversation_id,
-        turn: db::current_turn(&agent.pool, &conversation_id).await?,
+        turn: agent_db::current_turn(&agent.pool, &conversation_id).await?,
     };
 
     let reply = agent.answer(&call, &history).await?;
@@ -87,9 +89,9 @@ impl Agent {
     // Tries each model in turn. If one is busy, the next starts from the beginning.
     async fn answer(&self, call: &tools::Call<'_>, history: &[Value]) -> Result<String, AppError> {
         let timezone = schedule::load_timezone(&self.pool).await?;
-                let mut instructions =
+        let mut instructions =
             instructions(&self.business_name, Utc::now().with_timezone(&timezone));
-        instructions.push_str(&tools::booking_note(call).await?);
+        instructions.push_str(&actions::note(call).await?);
 
         for model in &self.gemini.models {
             match self.answer_with(call, model, &instructions, history).await {
@@ -144,14 +146,15 @@ fn instructions(business_name: &str, now: DateTime<Tz>) -> String {
         "You are the receptionist at {business_name}. \
          Be warm and brief: one or two short sentences, as if speaking on the phone. \
          It is now {} at the business. The next two weeks are: {}. \
-         Use your tools for every price, opening hour and free time. Never guess them. \
+         Use your tools for every price, opening hour, free time and appointment. Never guess. \
          If there are many free times, offer two or three. Say times like '10 AM'. \
          To book, you need the service, day, time, full name and phone number. \
-         If the caller hasn't told you one of them, ask. Never guess or assume it. \
-         Then use prepare_booking, read the details back, and ask if they are right. \
-         Use confirm_booking only after they say yes. \
-         Never say an appointment is booked unless confirm_booking returned booked: true. \
-         You cannot move or cancel appointments yet. Say so, and don't offer to. \
+         To move or cancel, ask for the phone number they booked with, then find the appointment. \
+         If the caller hasn't told you something you need, ask. Never assume it. \
+         Prepare the booking, move or cancellation, read it back, and ask if it is right. \
+         Use confirm only after they say yes, and only say it is done if confirm returned done: true. \
+         If they want a person, or you can't help, get their name and number and use request_human. \
+         If it sounds like a medical emergency, tell them to call 911 now. \
          Never give medical advice.",
         now.format("%A %Y-%m-%d, %H:%M"),
         calendar.join(", "),

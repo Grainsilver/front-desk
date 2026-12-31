@@ -1,11 +1,11 @@
-use chrono_tz::Tz;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
+use crate::actions;
+use crate::agent_db;
 use crate::appointments;
-use crate::db::{self, PendingBooking};
+use crate::db;
 use crate::error::AppError;
-use crate::models::BookingRequest;
 use crate::schedule;
 
 const DAYS: [&str; 7] = [
@@ -76,9 +76,65 @@ pub fn menu() -> Value {
         },
         {
             "type": "function",
-            "name": "confirm_booking",
-            "description": "Book the appointment from prepare_booking. Only use this after the caller has heard the details and said yes.",
+            "name": "find_appointments",
+            "description": "Find a caller's upcoming appointments by phone number. Gives the appointment_id needed to move or cancel.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "phone": { "type": "string", "description": "The phone number the caller booked with." }
+                },
+                "required": ["phone"]
+            }
+        },
+        {
+            "type": "function",
+            "name": "prepare_move",
+            "description": "Check a new time for an existing appointment. This does NOT move anything.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "phone": { "type": "string", "description": "The phone number the caller booked with." },
+                    "appointment_id": { "type": "integer", "description": "The id from find_appointments." },
+                    "new_starts_at": {
+                        "type": "string",
+                        "description": "The new start time, copied exactly from check_availability."
+                    }
+                },
+                "required": ["phone", "appointment_id", "new_starts_at"]
+            }
+        },
+        {
+            "type": "function",
+            "name": "prepare_cancel",
+            "description": "Check which appointment the caller wants to cancel. This does NOT cancel anything.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "phone": { "type": "string", "description": "The phone number the caller booked with." },
+                    "appointment_id": { "type": "integer", "description": "The id from find_appointments." }
+                },
+                "required": ["phone", "appointment_id"]
+            }
+        },
+        {
+            "type": "function",
+            "name": "confirm",
+            "description": "Carry out the booking, move or cancellation that was just prepared. Only use this after the caller has heard the details and said yes.",
             "parameters": { "type": "object", "properties": {} }
+        },
+        {
+            "type": "function",
+            "name": "request_human",
+            "description": "Ask a member of the team to call the caller back. Use it when the caller asks for a person, is upset, or needs something you cannot do.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "customer_name": { "type": "string", "description": "The caller's full name." },
+                    "phone": { "type": "string", "description": "The number to call back." },
+                    "reason": { "type": "string", "description": "What they need, in one short sentence." }
+                },
+                "required": ["customer_name", "phone", "reason"]
+            }
         }
     ])
 }
@@ -88,13 +144,21 @@ pub async fn run(call: &Call<'_>, name: &str, input: &Value) -> Value {
     // Only the name is logged, because the input can hold a phone number.
     tracing::info!("tool: {name}");
 
-    match try_run(call, name, input).await {
+    let result = match try_run(call, name, input).await {
         Ok(result) => result,
         Err(error) => {
             let (_, message) = error.explain();
             json!({ "error": message })
         }
+    };
+
+    // The full record goes in the database. A failed log must not stop the caller.
+    let logged = agent_db::log_tool(call.pool, call.conversation_id, name, input, &result).await;
+    if let Err(error) = logged {
+        tracing::error!("could not log a tool call: {error}");
     }
+
+    result
 }
 
 async fn try_run(call: &Call<'_>, name: &str, input: &Value) -> Result<Value, AppError> {
@@ -111,144 +175,16 @@ async fn try_run(call: &Call<'_>, name: &str, input: &Value) -> Result<Value, Ap
 
             Ok(json!(schedule::free_slots(pool, service, date).await?))
         }
-        "prepare_booking" => prepare(call, input).await,
-        "confirm_booking" => confirm(call).await,
+        "find_appointments" => {
+            Ok(json!(appointments::upcoming(pool, text(input, "phone")?).await?))
+        }
+        "prepare_booking" => actions::prepare(call, "book", input).await,
+        "prepare_move" => actions::prepare(call, "move", input).await,
+        "prepare_cancel" => actions::prepare(call, "cancel", input).await,
+        "confirm" => actions::confirm(call).await,
+        "request_human" => actions::request_human(call, input).await,
         _ => Err(AppError::BadRequest(format!("there is no tool called '{name}'"))),
     }
-}
-
-
-// Step one: check the details and remember them. Nothing is booked yet.
-async fn prepare(call: &Call<'_>, input: &Value) -> Result<Value, AppError> {
-    let request: BookingRequest = serde_json::from_value(input.clone()).map_err(|_| {
-        AppError::BadRequest(
-            "this needs service, customer_name, phone, and starts_at copied from check_availability"
-                .to_string(),
-        )
-    })?;
-
-    if request.customer_name.trim().is_empty() {
-        return Err(AppError::BadRequest("we need the customer's name".to_string()));
-    }
-    let phone = appointments::clean_phone(&request.phone)?;
-
-    let timezone = schedule::load_timezone(call.pool).await?;
-
-    if db::already_booked(call.pool, &phone, &request.service, request.starts_at).await? {
-        return Ok(json!({ "booked": true, "note": "This caller already has this appointment." }));
-    }
-
-    let local = request.starts_at.with_timezone(&timezone);
-    let day = schedule::free_slots(call.pool, &request.service, local.date_naive()).await?;
-
-    if !day.slots.contains(&local) {
-        return Err(AppError::Conflict("that time is not free".to_string()));
-    }
-
-    let mut booking = PendingBooking {
-        service: day.service,
-        customer_name: request.customer_name.trim().to_string(),
-        phone,
-        starts_at: request.starts_at,
-        turn: call.turn,
-    };
-
-    // If the caller has already heard these same details, don't start the wait again.
-    if let Some(earlier) = db::load_pending(call.pool, call.conversation_id).await? {
-        let same = earlier.service == booking.service
-            && earlier.phone == booking.phone
-            && earlier.starts_at == booking.starts_at
-            && earlier.customer_name.to_lowercase() == booking.customer_name.to_lowercase();
-
-        if same {
-            booking.turn = earlier.turn;
-        }
-    }
-    db::save_pending(call.pool, call.conversation_id, &booking).await?;
-
-    let next = if booking.turn < call.turn {
-        "The caller has already heard these details. If they just said yes, use confirm_booking now."
-    } else {
-        "Read these details to the caller, ask if they are right, and wait for the answer."
-    };
-
-    Ok(json!({ "booked": false, "read_back": describe(&booking, timezone), "next": next }))
-}
-
-// Reminds the AI where a booking has got to, because it can't see its earlier tool use.
-pub async fn booking_note(call: &Call<'_>) -> Result<String, AppError> {
-    let Some(booking) = db::load_pending(call.pool, call.conversation_id).await? else {
-        return Ok(String::new());
-    };
-
-    let timezone = schedule::load_timezone(call.pool).await?;
-    let details = describe(&booking, timezone);
-    let done =
-        db::already_booked(call.pool, &booking.phone, &booking.service, booking.starts_at).await?;
-
-    Ok(if done {
-        format!(" Already booked in this conversation: {details}. Don't book it again.")
-    } else {
-        format!(
-            " Waiting for the caller to agree to: {details}. \
-             If they say yes, use confirm_booking straight away. \
-             If they change something, use prepare_booking with the new details."
-        )
-    })
-}
-   
-// Step two: book it, but only if the caller has replied since hearing the details.
-async fn confirm(call: &Call<'_>) -> Result<Value, AppError> {
-    let booking = db::load_pending(call.pool, call.conversation_id)
-        .await?
-        .ok_or_else(|| AppError::BadRequest("use prepare_booking first".to_string()))?;
-
-    if booking.turn >= call.turn {
-        return Err(AppError::BadRequest(
-            "not booked: read the details to the caller and wait for them to say yes".to_string(),
-        ));
-    }
-
-    let request = BookingRequest {
-        service: booking.service.clone(),
-        customer_name: booking.customer_name.clone(),
-        phone: booking.phone.clone(),
-        starts_at: booking.starts_at,
-    };
-
-    match appointments::book(call.pool, request).await {
-        Ok(_) => {}
-        // If this same caller already has this exact slot, an earlier try worked.
-        Err(AppError::Conflict(message)) => {
-            let ours = db::already_booked(
-                call.pool,
-                &booking.phone,
-                &booking.service,
-                booking.starts_at,
-            )
-            .await?;
-
-            if !ours {
-                return Err(AppError::Conflict(message));
-            }
-        }
-        Err(error) => return Err(error),
-    }
-
-    let timezone = schedule::load_timezone(call.pool).await?;
-    Ok(json!({ "booked": true, "details": describe(&booking, timezone) }))
-}
-
-fn describe(booking: &PendingBooking, timezone: Tz) -> String {
-    let when = booking.starts_at.with_timezone(&timezone);
-
-    format!(
-        "{} for {}, {}, phone {}",
-        booking.service,
-        booking.customer_name,
-        when.format("%A %-d %B at %-I:%M %p"),
-        booking.phone,
-    )
 }
 
 async fn opening_hours(pool: &PgPool) -> Result<Value, AppError> {
@@ -266,7 +202,7 @@ async fn opening_hours(pool: &PgPool) -> Result<Value, AppError> {
     Ok(json!(week))
 }
 
-fn text<'a>(input: &'a Value, field: &str) -> Result<&'a str, AppError> {
+pub fn text<'a>(input: &'a Value, field: &str) -> Result<&'a str, AppError> {
     input[field]
         .as_str()
         .ok_or_else(|| AppError::BadRequest(format!("'{field}' is missing")))
