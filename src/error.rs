@@ -5,6 +5,7 @@ pub enum AppError {
     BadRequest(String),
     NotFound(String),
     Conflict(String),
+    Busy(String),
     Database(sqlx::Error),
     Internal(String),
 }
@@ -21,6 +22,7 @@ impl IntoResponse for AppError {
             AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             AppError::NotFound(message) => (StatusCode::NOT_FOUND, message),
             AppError::Conflict(message) => (StatusCode::CONFLICT, message),
+            AppError::Busy(message) => (StatusCode::SERVICE_UNAVAILABLE, message),
             AppError::Database(error) => {
                 tracing::error!("database error: {error}");
                 hidden_error()

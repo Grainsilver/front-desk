@@ -1,8 +1,10 @@
 mod appointments;
 mod catalog;
+mod chat;
 mod config;
 mod db;
 mod error;
+mod gemini;
 mod models;
 mod routes;
 mod schedule;
@@ -16,10 +18,19 @@ async fn main() {
 
     let pool = db::connect(&config.database_url).await;
     tracing::info!("connected to the database");
-    db::migrate(&pool).await;
-tracing::info!("database tables are up to date");
 
-    let app = routes::router(pool);
+    db::migrate(&pool).await;
+    tracing::info!("database tables are up to date");
+
+    let agent = chat::Agent {
+        gemini: gemini::Gemini::new(
+            config.gemini_api_key,
+            vec![config.gemini_model, config.gemini_backup_model],
+        ),
+        business_name: config.business_name,
+    };
+
+    let app = routes::router(pool).merge(chat::router(agent));
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
         .await
