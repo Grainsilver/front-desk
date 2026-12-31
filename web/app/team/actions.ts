@@ -101,3 +101,24 @@ export async function resetPassword(_: Saved, form: FormData) {
   const body = { password: read(form, "password") };
   return send(`/admin/staff/${Number(form.get("id"))}/password`, body, "Password changed");
 }
+
+export async function bookVisit(_: Saved, form: FormData): Promise<Saved> {
+  const phone = read(form, "phone");
+  const saved = await send(
+    "/appointments",
+    {
+      service: read(form, "service"),
+      customer_name: read(form, "customer_name"),
+      phone,
+      starts_at: read(form, "starts_at"),
+    },
+    "Booked",
+  );
+  if (saved.problem) return saved;
+  redirect(`/team?date=${read(form, "date")}`);
+}
+
+export async function cancelVisit(_: Saved, form: FormData) {
+  const path = `/appointments/${Number(form.get("id"))}/cancel`;
+  return send(path, { phone: read(form, "phone") }, "Cancelled");
+}

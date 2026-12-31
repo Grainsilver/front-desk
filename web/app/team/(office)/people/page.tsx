@@ -16,7 +16,6 @@ async function Team() {
     loadOffice<TeamMember[]>("/admin/staff"),
     loadOffice<Me>("/staff/me"),
   ]);
-  if (!team || !me) return null;
 
   return (
     <main className="grid gap-x-12 gap-y-10 p-5 sm:p-8 xl:grid-cols-[1fr_24rem]">

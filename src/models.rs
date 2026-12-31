@@ -23,6 +23,9 @@ pub struct BookingRequest {
     pub customer_name: String,
     pub phone: String,
     pub starts_at: DateTime<Utc>,
+    // Set by the server when staff book. It can't be sent in a request.
+    #[serde(skip)]
+    pub booked_by: Option<i64>,
 }
 
 #[derive(Serialize, FromRow)]

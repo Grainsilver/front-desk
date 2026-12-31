@@ -23,7 +23,6 @@ async function DayPage({ searchParams }: Pick<PageProps<"/team">, "searchParams"
   const { date } = await searchParams;
   const wanted = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? `?date=${date}` : "";
   const day = await loadOffice<Day>(`/office/day${wanted}`);
-  if (!day) return null;
 
   const waiting = day.handoffs.length;
 
@@ -42,7 +41,10 @@ async function DayPage({ searchParams }: Pick<PageProps<"/team">, "searchParams"
                 : `${waiting} ${waiting === 1 ? "person is" : "people are"} waiting for a call.`}
             </p>
           </div>
-          <nav aria-label="Change day" className="flex gap-2">
+          <nav aria-label="Change day" className="flex flex-wrap gap-2">
+            <Link href={`/team/book?date=${day.date}`} className="rounded-full border-2 border-berry bg-berry px-4 py-1 font-semibold text-white">
+              Book a visit
+            </Link>
             <Link href={`/team?date=${shiftDate(day.date, -1)}`} className={step}>Earlier</Link>
             {day.date !== day.today && <Link href="/team" className={step}>Today</Link>}
             <Link href={`/team?date=${shiftDate(day.date, 1)}`} className={step}>Later</Link>

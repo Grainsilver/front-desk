@@ -14,6 +14,8 @@ export default function Sidebar({ name, adminLinks }: { name: ReactNode; adminLi
       <nav aria-label="Team" className="flex flex-wrap gap-1 p-3 lg:flex-col lg:p-0">
         <Suspense>
           <NavLink href="/team" label="Today" />
+          <NavLink href="/team/calendar" label="Calendar" />
+          <NavLink href="/team/customers" label="Customers" />
           <NavLink href="/team/leads" label="Leads" />
           <NavLink href="/team/conversations" label="Conversations" />
           <NavLink href="/team/call-backs" label="Call-backs" />

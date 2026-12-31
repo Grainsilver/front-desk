@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import ConversationList from "@/components/team/conversation-list";
 import Loading from "@/components/team/loading";
-import { ConversationView, loadOffice } from "@/lib/office";
+import { ConversationView, findOffice } from "@/lib/office";
 import { describeStep, when } from "@/lib/words";
 
 type Params = Pick<PageProps<"/team/conversations/[id]">, "params">;
@@ -18,7 +18,7 @@ export default function ConversationPage({ params }: Params) {
 
 async function ConversationDetail({ params }: Params) {
   const { id } = await params;
-  const view = await loadOffice<ConversationView>(`/office/conversations/${encodeURIComponent(id)}`);
+  const view = await findOffice<ConversationView>(`/office/conversations/${encodeURIComponent(id)}`);
   if (!view) notFound();
 
   const { conversation, messages, steps, timezone } = view;

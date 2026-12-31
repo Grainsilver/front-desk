@@ -20,9 +20,13 @@ pub async fn book(pool: &PgPool, request: BookingRequest) -> Result<Appointment,
     let ends_at = request.starts_at + Duration::minutes(service.duration_minutes.into());
     schedule::check_open(pool, request.starts_at, ends_at).await?;
 
-    db::book(pool, customer_name, &phone, service.id, request.starts_at, ends_at)
-        .await
-        .map_err(explain_booking_error)
+    let new = db::NewVisit {
+        service_id: service.id,
+        starts_at: request.starts_at,
+        ends_at,
+        booked_by: request.booked_by,
+    };
+    db::book(pool, customer_name, &phone, new).await.map_err(explain_booking_error)
 }
 
 pub async fn upcoming(pool: &PgPool, phone: &str) -> Result<Vec<UpcomingAppointment>, AppError> {

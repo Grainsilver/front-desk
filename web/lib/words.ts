@@ -104,3 +104,25 @@ export function describeStep(step: Step): { title: string; detail: string; impor
       return { title: name, detail: problem, important: false };
   }
 }
+
+// ---- Placing visits on a timeline ----
+
+// Hours since midnight in the clinic's time zone, so 2:30 PM is 14.5.
+export function hoursInto(time: string, timeZone: string) {
+  const [hours, minutes] = new Date(time)
+    .toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone })
+    .split(":")
+    .map(Number);
+  return hours + minutes / 60;
+}
+
+export const plainHour = (time: string) => Number(time.slice(0, 2)) + Number(time.slice(3, 5)) / 60;
+export const hourLabel = (hour: number) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
+
+// "Wed 6 Jan 2027 at 10 AM"
+export function visitTime(time: string, timeZone: string) {
+  const day = new Date(time).toLocaleDateString("en-GB", {
+    weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone,
+  });
+  return `${day.replace(",", "")} at ${clock(time, timeZone)}`;
+}

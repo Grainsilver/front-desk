@@ -1,8 +1,9 @@
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
+    middleware,
     routing::{get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use sqlx::PgPool;
 
@@ -10,13 +11,23 @@ use crate::appointments;
 use crate::catalog;
 use crate::db;
 use crate::error::AppError;
+use crate::leads;
 use crate::models::{
     Appointment, Availability, AvailabilityQuery, BookingRequest, CallerRequest, Health,
     RescheduleRequest, Service, UpcomingAppointment,
 };
 use crate::schedule;
+use crate::staff::{self, StaffMember};
 
 pub fn router(pool: PgPool) -> Router {
+    // Customers book by talking to the receptionist. These are for staff only.
+    let private = Router::new()
+        .route("/appointments", post(book_appointment))
+        .route("/appointments/find", post(find_appointments))
+        .route("/appointments/{id}/cancel", post(cancel_appointment))
+        .route("/appointments/{id}/reschedule", post(reschedule_appointment))
+        .route_layer(middleware::from_fn_with_state(pool.clone(), staff::require_staff));
+
     Router::new()
         .route("/health", get(health))
         .route("/hello", get(hello))
@@ -24,10 +35,7 @@ pub fn router(pool: PgPool) -> Router {
         .route("/services/{name}", get(get_service))
         .route("/hours", get(list_hours))
         .route("/availability", get(get_availability))
-        .route("/appointments", post(book_appointment))
-        .route("/appointments/find", post(find_appointments))
-        .route("/appointments/{id}/cancel", post(cancel_appointment))
-        .route("/appointments/{id}/reschedule", post(reschedule_appointment))
+        .merge(private)
         .with_state(pool)
 }
 
@@ -68,9 +76,15 @@ async fn get_availability(
 
 async fn book_appointment(
     State(pool): State<PgPool>,
-    Json(request): Json<BookingRequest>,
+    Extension(staff): Extension<StaffMember>,
+    Json(mut request): Json<BookingRequest>,
 ) -> Result<(StatusCode, Json<Appointment>), AppError> {
+    request.booked_by = Some(staff.id);
+    let phone = appointments::clean_phone(&request.phone)?;
     let appointment = appointments::book(&pool, request).await?;
+    if let Err(error) = leads::mark_booked(&pool, &phone).await {
+        tracing::error!("could not mark a lead as booked: {error}");
+    }
     Ok((StatusCode::CREATED, Json(appointment)))
 }
 

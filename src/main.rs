@@ -6,6 +6,7 @@ mod catalog;
 mod chat;
 mod config;
 mod db;
+mod diary;
 mod error;
 mod gemini;
 mod leads;
@@ -49,6 +50,7 @@ async fn main() {
         .merge(staff::router(pool.clone()))
         .merge(office::router(pool.clone()))
         .merge(leads::router(pool.clone()))
+        .merge(diary::router(pool.clone()))
         .merge(admin::router(pool));
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))

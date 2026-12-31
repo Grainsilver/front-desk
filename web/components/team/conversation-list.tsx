@@ -6,7 +6,7 @@ export default async function ConversationList({ current }: { current?: string }
   const data = await loadOffice<{ timezone: string; conversations: Conversation[] }>(
     "/office/conversations",
   );
-  const conversations = data?.conversations ?? [];
+  const conversations = data.conversations;
 
   if (conversations.length === 0) {
     return <p className="px-6">No conversations yet. They appear here as soon as someone writes.</p>;
@@ -26,7 +26,7 @@ export default async function ConversationList({ current }: { current?: string }
                 {conversation.customer ?? "Website visitor"}
               </strong>
               <span className="shrink-0 text-sm leading-6">
-                {when(conversation.last_message_at, data!.timezone)}
+                {when(conversation.last_message_at, data.timezone)}
               </span>
             </span>
             <span className="flex items-center justify-between gap-3">

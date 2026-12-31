@@ -37,6 +37,7 @@ struct Overview {
     days: u64,
     chats: i64,
     chats_while_closed: i64,
+    visits_by_receptionist: i64,
     waiting_for_call: i64,
     by_day: Vec<DayCount>,
     services: Vec<ServiceCount>,
@@ -107,6 +108,16 @@ async fn overview(
     .fetch_one(&pool)
     .await?;
 
+    let visits_by_receptionist = sqlx::query_scalar(
+        "SELECT count(*) FROM appointments
+         WHERE status = 'booked' AND booked_by IS NULL
+           AND (created_at AT TIME ZONE $2)::date >= $1",
+    )
+    .bind(first)
+    .bind(timezone.name())
+    .fetch_one(&pool)
+    .await?;
+
     let services = sqlx::query_as(
         "SELECT s.name, count(a.id) AS visits, count(a.id) * s.price_usd AS value_usd
          FROM services s
@@ -136,6 +147,7 @@ async fn overview(
         days,
         chats: by_day.iter().map(|day| day.chats).sum(),
         chats_while_closed,
+        visits_by_receptionist,
         waiting_for_call,
         by_day,
         services,

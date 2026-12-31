@@ -13,7 +13,6 @@ export default function CallBacks() {
 
 async function CallBackList() {
   const day = await loadOffice<Day>("/office/day");
-  if (!day) return null;
 
   return (
     <main className="max-w-3xl p-5 sm:p-8">

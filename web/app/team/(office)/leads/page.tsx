@@ -22,7 +22,6 @@ export default function Leads({ searchParams }: PageProps<"/team/leads">) {
 async function LeadList({ searchParams }: Pick<PageProps<"/team/leads">, "searchParams">) {
   const { show } = await searchParams;
   const data = await loadOffice<{ timezone: string; leads: Lead[] }>("/office/leads");
-  if (!data) return null;
 
   const view = VIEWS.find(({ key }) => key === show) ?? VIEWS[0];
   const inView = (has: string[]) => data.leads.filter((lead) => has.includes(lead.status));

@@ -1,19 +1,8 @@
+import Link from "next/link";
 import type { Day } from "@/lib/office";
-import { clock, phone } from "@/lib/words";
+import { clock, hourLabel, hoursInto, phone, plainHour } from "@/lib/words";
 
 const HOUR_HEIGHT = 5; // rem
-
-// Hours since midnight in the clinic's time zone, so 2:30 PM is 14.5.
-function hoursInto(time: string, timeZone: string) {
-  const [hours, minutes] = new Date(time)
-    .toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone })
-    .split(":")
-    .map(Number);
-  return hours + minutes / 60;
-}
-
-const plain = (time: string) => Number(time.slice(0, 2)) + Number(time.slice(3, 5)) / 60;
-const label = (hour: number) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
 
 // The day, laid out like the pages of an appointment book.
 export default function Timeline({ day }: { day: Day }) {
@@ -29,8 +18,8 @@ export default function Timeline({ day }: { day: Day }) {
     return { visit, start, end: start + length };
   });
 
-  const first = Math.floor(Math.min(opens ? plain(opens) : 24, ...visitTimes.map((v) => v.start)));
-  const last = Math.ceil(Math.max(closes ? plain(closes) : 0, ...visitTimes.map((v) => v.end)));
+  const first = Math.floor(Math.min(opens ? plainHour(opens) : 24, ...visitTimes.map((v) => v.start)));
+  const last = Math.ceil(Math.max(closes ? plainHour(closes) : 0, ...visitTimes.map((v) => v.end)));
   const now = day.date === day.today ? hoursInto(day.now, timezone) : -1;
   const at = (hour: number) => `${(hour - first) * HOUR_HEIGHT}rem`;
 
@@ -40,7 +29,7 @@ export default function Timeline({ day }: { day: Day }) {
         <div key={hour} className="absolute inset-x-0 border-t border-ink/15" style={{ top: at(hour) }}>
           {/* The hour makes way when the "Now" label needs its spot. */}
           {Math.abs(hour - now) > 0.28 && (
-            <span className="relative -top-3 bg-white pr-2 text-sm">{label(hour)}</span>
+            <span className="relative -top-3 bg-white pr-2 text-sm">{hourLabel(hour)}</span>
           )}
         </div>
       ))}
@@ -53,7 +42,10 @@ export default function Timeline({ day }: { day: Day }) {
             style={{ top: at(start), height: `calc(${(end - start) * HOUR_HEIGHT}rem - 3px)` }}
           >
             <span className="truncate">
-              <strong className="font-semibold">{visit.customer}</strong> {visit.service}
+              <Link href={`/team/customers/${visit.customer_id}`} className="font-semibold underline-offset-4 hover:underline">
+                {visit.customer}
+              </Link>{" "}
+              {visit.service}
               <span className="hidden text-sm sm:inline"> {phone(visit.phone)}</span>
             </span>
             <span className="shrink-0 text-sm">

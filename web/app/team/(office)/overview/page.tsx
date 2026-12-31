@@ -19,7 +19,6 @@ export default function OverviewPage({ searchParams }: PageProps<"/team/overview
 async function Numbers({ searchParams }: Pick<PageProps<"/team/overview">, "searchParams">) {
   const { days } = await searchParams;
   const data = await loadOffice<Overview>(`/admin/overview?days=${days === "30" ? 30 : 7}`);
-  if (!data) return null;
 
   const visits = data.services.reduce((sum, service) => sum + service.visits, 0);
   const value = data.services.reduce((sum, service) => sum + service.value_usd, 0);
@@ -54,8 +53,9 @@ async function Numbers({ searchParams }: Pick<PageProps<"/team/overview">, "sear
           {some(visits, "visit", "visits")} booked, worth {dollars(value)}
         </p>
         <p className="mt-6 max-w-prose text-lg">
+          {visits > 0 && `Your receptionist booked ${data.visits_by_receptionist} of them. `}
           {some(data.chats, "chat", "chats")} came in.{" "}
-          {data.chats > 0 && `${data.chats_while_closed} of them started while the clinic was closed.`}
+          {data.chats > 0 && `${data.chats_while_closed} started while the clinic was closed.`}
         </p>
       </section>
 

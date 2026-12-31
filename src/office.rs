@@ -47,13 +47,15 @@ struct DayView {
 }
 
 #[derive(Serialize, FromRow)]
-struct Visit {
-    id: i64,
-    customer: String,
-    phone: String,
-    service: String,
-    starts_at: DateTime<Utc>,
-    ends_at: DateTime<Utc>,
+pub struct Visit {
+    pub id: i64,
+    pub customer_id: i64,
+    pub customer: String,
+    pub phone: String,
+    pub service: String,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    pub booked_by: Option<String>,
 }
 
 #[derive(Serialize, FromRow)]
@@ -90,10 +92,12 @@ async fn day(
     let hours = db::opening_hours(&pool, weekday).await?;
 
     let visits = sqlx::query_as(
-        "SELECT a.id, c.full_name AS customer, c.phone, s.name AS service, a.starts_at, a.ends_at
+        "SELECT a.id, a.customer_id, c.full_name AS customer, c.phone, s.name AS service,
+                a.starts_at, a.ends_at, b.full_name AS booked_by
          FROM appointments a
          JOIN customers c ON c.id = a.customer_id
          JOIN services s ON s.id = a.service_id
+         LEFT JOIN staff b ON b.id = a.booked_by
          WHERE a.status = 'booked' AND (a.starts_at AT TIME ZONE $2)::date = $1
          ORDER BY a.starts_at",
     )

@@ -39,13 +39,18 @@ pub async fn find_service(pool: &PgPool, name: &str) -> Result<Option<Service>, 
         .await
 }
 
+pub struct NewVisit {
+    pub service_id: i64,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    pub booked_by: Option<i64>,
+}
+
 pub async fn book(
     pool: &PgPool,
     customer_name: &str,
     phone: &str,
-    service_id: i64,
-    starts_at: DateTime<Utc>,
-    ends_at: DateTime<Utc>,
+    visit: NewVisit,
 ) -> Result<Appointment, sqlx::Error> {
     let mut tx = pool.begin().await?;
 
@@ -60,14 +65,15 @@ pub async fn book(
     .await?;
 
     let appointment = sqlx::query_as(
-        "INSERT INTO appointments (customer_id, service_id, starts_at, ends_at)
-         VALUES ($1, $2, $3, $4)
+        "INSERT INTO appointments (customer_id, service_id, starts_at, ends_at, booked_by)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING id, starts_at, ends_at, status",
     )
     .bind(customer_id)
-    .bind(service_id)
-    .bind(starts_at)
-    .bind(ends_at)
+    .bind(visit.service_id)
+    .bind(visit.starts_at)
+    .bind(visit.ends_at)
+    .bind(visit.booked_by)
     .fetch_one(&mut *tx)
     .await?;
 

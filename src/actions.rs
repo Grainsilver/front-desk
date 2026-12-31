@@ -190,6 +190,7 @@ pub async fn confirm(call: &Call<'_>) -> Result<Value, AppError> {
                 customer_name: action.customer_name.clone(),
                 phone: action.phone.clone(),
                 starts_at: action.starts_at,
+                booked_by: None,
             };
             appointments::book(call.pool, request).await?;
             if let Err(error) = leads::mark_booked(call.pool, &action.phone).await {
