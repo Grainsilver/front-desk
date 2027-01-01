@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import LoginForm from "@/components/team/login-form";
@@ -29,7 +30,10 @@ export default function LoginPage() {
     <main className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
       <Suspense><SkipIfLoggedIn /></Suspense>
       <div className="flex flex-col justify-between gap-10 bg-gum p-7 sm:p-12">
-        <p className="text-xl font-bold tracking-tight">BSD</p>
+        <div className="flex items-center justify-between gap-6">
+          <p className="text-xl font-bold tracking-tight">BSD</p>
+          <Link href="/" className="font-medium underline underline-offset-4">Back to the website</Link>
+        </div>
         <p className="max-w-[14ch] text-5xl font-bold leading-[0.96] tracking-tight sm:text-7xl">
           See what your front desk did today
         </p>

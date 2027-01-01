@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import AskButton from "@/components/ask-button";
 import ChatPanel from "@/components/chat-panel";
@@ -47,12 +48,20 @@ export default function Home() {
           <a href="#top" className="text-xl font-bold tracking-tight">
             BSD
           </a>
-          <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">
-            <a href="#services" className="underline-offset-4 hover:underline">Services</a>
-            <a href="#hours" className="underline-offset-4 hover:underline">Hours</a>
-            <a href="#dentists" className="underline-offset-4 hover:underline">Dentists</a>
-            <a href="#questions" className="underline-offset-4 hover:underline">Questions</a>
-          </nav>
+          <div className="flex items-center gap-7 font-medium">
+            <nav aria-label="Main" className="hidden gap-7 md:flex">
+              <a href="#services" className="underline-offset-4 hover:underline">Services</a>
+              <a href="#hours" className="underline-offset-4 hover:underline">Hours</a>
+              <a href="#dentists" className="underline-offset-4 hover:underline">Dentists</a>
+              <a href="#questions" className="underline-offset-4 hover:underline">Questions</a>
+            </nav>
+            <Link
+              href="/team/login" prefetch={false}
+              className="rounded-full border-2 border-ink px-4 py-1.5 hover:bg-ink hover:text-white"
+            >
+              Staff login
+            </Link>
+          </div>
         </header>
 
         <div
